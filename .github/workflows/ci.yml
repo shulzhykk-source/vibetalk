@@ -36,4 +36,4 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Build Docker image
-        run: docker build -t vibetalk:ci .ы
+        run: docker build -t vibetalk:ci .
