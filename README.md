@@ -112,7 +112,8 @@ Run the tests (they need a PostgreSQL; this one-liner starts a throwaway one):
 docker run -d --name pg-test -e POSTGRES_USER=vibetalk -e POSTGRES_PASSWORD=ci \
   -e POSTGRES_DB=vibetalk_test -p 5432:5432 postgres:16-alpine
 pip install -r requirements-dev.txt
-DATABASE_URL=postgresql://vibetalk:ci@localhost:5432/vibetalk_test pytest -q   # PowerShell: $env:DATABASE_URL="..."; pytest -q
+# PowerShell: $env:DATABASE_URL="postgresql://vibetalk:ci@localhost:5432/vibetalk_test"; pytest -q
+DATABASE_URL=postgresql://vibetalk:ci@localhost:5432/vibetalk_test pytest -q
 ruff check src tests
 ```
 
