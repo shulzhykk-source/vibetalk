@@ -4,3 +4,4 @@ edge-tts>=6.1
 gTTS>=2.5
 python-dotenv>=1.0
 tzdata
+psycopg[binary]>=3.2,<4

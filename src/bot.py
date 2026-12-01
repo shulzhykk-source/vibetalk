@@ -56,8 +56,6 @@ DAILY_LIMIT = int(os.getenv("DAILY_LIMIT", "60"))                    # AI-реп
 ADMIN_IDS = {int(x) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip().isdigit()}
 REMINDER_TZ = os.getenv("REMINDER_TZ", "Europe/Moscow")             # часовой пояс для напоминаний
 GLOBAL_DAILY_LIMIT = int(os.getenv("GLOBAL_DAILY_LIMIT", "2000"))   # общий потолок реплик в сутки (защита бюджета)
-BACKUP_DIR = os.getenv("BACKUP_DIR", "backups")
-BACKUP_TO_ADMIN = os.getenv("BACKUP_TO_ADMIN", "0") == "1"           # присылать копию базы админу в Telegram
 HEALTHCHECK_URL = os.getenv("HEALTHCHECK_URL", "")                   # напр. https://hc-ping.com/xxxx (healthchecks.io)
 EST_COST_PER_TURN_USD = 0.0015                                        # грубая оценка стоимости одной реплики
 MAX_VOICE_SEC = 120
@@ -1406,22 +1404,6 @@ async def liveness_worker():
         await asyncio.sleep(30)
 
 
-async def backup_worker():
-    await asyncio.sleep(60)
-    while True:
-        try:
-            path = await asyncio.to_thread(db.backup_db, BACKUP_DIR, 7)
-            log.info("Резервная копия базы: %s", path)
-            if BACKUP_TO_ADMIN and ADMIN_IDS:
-                await bot.send_document(min(ADMIN_IDS), FSInputFile(path),
-                                        caption="💾 Ежедневная копия базы VibeTalk")
-        except Exception:
-            log.exception("Не удалось сделать резервную копию")
-            await alert("backup", "🚨 Не удалось сделать резервную копию базы. Подробности в логе.",
-                        cooldown=6 * 3600)
-        await asyncio.sleep(24 * 3600)
-
-
 def _ping(url: str):
     urllib.request.urlopen(url, timeout=10).read()
 
@@ -1451,7 +1433,7 @@ async def main():
         ])
     except Exception:
         log.warning("Не удалось задать список команд")
-    tasks = [asyncio.create_task(w()) for w in (reminder_worker, backup_worker, heartbeat_worker, liveness_worker)]
+    tasks = [asyncio.create_task(w()) for w in (reminder_worker, heartbeat_worker, liveness_worker)]
     log.info("VibeTalk запущен (модель: %s, лимит: %s реплик/день на человека, %s в сутки всего)",
              ai.MODEL, DAILY_LIMIT, GLOBAL_DAILY_LIMIT)
     await alert("start", f"✅ VibeTalk запущен (модель {ai.MODEL}).", cooldown=0)

@@ -1,19 +1,23 @@
 services:
   bot:
+    # Из реестра (CI/CD): IMAGE=ghcr.io/<user>/vibetalk:<sha>. Без IMAGE собирается локально.
     image: ${IMAGE:-vibetalk:local}
     build: .
     container_name: vibetalk
     restart: unless-stopped
     env_file: .env
     environment:
-      DB_PATH: /data/vibetalk.db
-      BACKUP_DIR: /data/backups
+      # Эти значения важнее, чем в .env и в Dockerfile
       LOG_DIR: /data/logs
+      DATABASE_URL: postgresql://vibetalk:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/vibetalk
+    depends_on:
+      db:
+        condition: service_healthy   # бот стартует, только когда база готова принимать запросы
     volumes:
-      - ./data:/data
-    read_only: true
+      - ./data:/data            # логи (папка должна принадлежать uid 10001)
+    read_only: true             # корневая ФС только для чтения
     tmpfs:
-      - /tmp
+      - /tmp                    # временные аудиофайлы
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -34,7 +38,7 @@ services:
       POSTGRES_USER: vibetalk
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql/data   # данные живут в именованном томе, а не в контейнере
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U vibetalk -d vibetalk"]
       interval: 10s
