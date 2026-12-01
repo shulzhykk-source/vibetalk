@@ -23,4 +23,4 @@ VOLUME /data
 HEALTHCHECK --interval=60s --timeout=5s --start-period=60s --retries=3 \
     CMD ["python", "/usr/local/bin/healthcheck.py"]
 
-CMD ["python", "-c", "raise SystemExit(1)"]
+CMD ["python", "bot.py"]
