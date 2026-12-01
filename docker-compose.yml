@@ -33,6 +33,12 @@ services:
     image: postgres:16-alpine
     container_name: vibetalk-db
     restart: unless-stopped
+    command:                            # настройки основной базы для репликации
+      - postgres
+      - -c
+      - wal_level=replica               # писать в журнал достаточно данных для реплики
+      - -c
+      - max_slot_wal_keep_size=2GB      # если реплика отстала, журнал не съест весь диск
     environment:
       POSTGRES_DB: vibetalk
       POSTGRES_USER: vibetalk
@@ -51,5 +57,36 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  db-replica:
+    # Копия основной базы: получает все изменения по сети почти мгновенно. Только чтение.
+    image: postgres:16-alpine
+    container_name: vibetalk-db-replica
+    restart: unless-stopped
+    user: postgres
+    entrypoint: ["sh", "/replica-entrypoint.sh"]
+    environment:
+      PRIMARY_HOST: db
+      REPLICATION_USER: replicator
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?set REPLICATION_PASSWORD in .env}
+    volumes:
+      - pgreplica:/var/lib/postgresql/data
+      - ./replica-entrypoint.sh:/replica-entrypoint.sh:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vibetalk -d vibetalk"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 volumes:
   pgdata:
+  pgreplica:

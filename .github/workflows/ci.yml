@@ -42,6 +42,6 @@ jobs:
       - name: Validate compose file
         run: |
           cp .env.example .env
-          POSTGRES_PASSWORD=ci docker compose config -q
+          POSTGRES_PASSWORD=ci REPLICATION_PASSWORD=ci docker compose config -q
       - name: Build Docker image
         run: docker build -t vibetalk:ci .
