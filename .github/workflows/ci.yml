@@ -34,5 +34,8 @@ jobs:
       - name: Get the code
         uses: actions/checkout@v4
 
+      - name: Validate compose file
+        run: POSTGRES_PASSWORD=ci docker compose config -q
+
       - name: Build Docker image
         run: docker build -t vibetalk:ci .
