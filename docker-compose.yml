@@ -9,7 +9,7 @@ services:
     environment:
       # Эти значения важнее, чем в .env и в Dockerfile
       LOG_DIR: /data/logs
-      DATABASE_URL: postgresql://vibetalk:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/vibetalk
+      DATABASE_URL: postgresql://vibetalk:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@${DB_HOST:-db}:5432/vibetalk
     depends_on:
       db:
         condition: service_healthy   # бот стартует, только когда база готова принимать запросы
