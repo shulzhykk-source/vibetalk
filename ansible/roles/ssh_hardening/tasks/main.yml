@@ -1,0 +1,27 @@
+---
+# Only key logins as a normal user. The file name starts with 01- because sshd uses the
+# FIRST value it reads for each option and reads the drop-in files in alphabetical order.
+- name: SSH hardening settings
+  ansible.builtin.copy:
+    content: |
+      PermitRootLogin no
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PubkeyAuthentication yes
+    dest: /etc/ssh/sshd_config.d/01-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: sshd_dropin
+
+- name: Check the SSH configuration before using it
+  ansible.builtin.command: sshd -t
+  changed_when: false
+  check_mode: false
+  when: sshd_dropin is changed
+
+- name: Reload SSH
+  ansible.builtin.service:
+    name: ssh
+    state: reloaded
+  when: sshd_dropin is changed

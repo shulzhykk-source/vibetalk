@@ -1,0 +1,19 @@
+---
+# Account that the pipeline and the admin use on the server
+deploy_user: deploy
+deploy_home: "/home/{{ deploy_user }}"
+
+# PUBLIC keys (on the machine where Ansible runs) that may log in as the deploy user:
+# your own key and the robot key used by GitHub Actions
+deploy_public_key_files:
+  - "~/.ssh/id_rsa.pub"
+  - "~/.ssh/vibetalk_deploy.pub"
+
+swap_size: 2G
+
+# uid of the user inside the bot container (see Dockerfile)
+container_uid: 10001
+
+# Daily database backup (server time is UTC)
+backup_hour: "3"
+backup_minute: "17"

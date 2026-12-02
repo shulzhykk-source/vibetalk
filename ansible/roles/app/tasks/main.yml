@@ -1,0 +1,45 @@
+---
+# Application FILES (compose file, scripts) are delivered by the deploy pipeline, not here.
+# This role only prepares the places they live in and the scheduled backup.
+- name: Project directory
+  ansible.builtin.file:
+    path: "{{ deploy_home }}/vibetalk"
+    state: directory
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: "0755"
+
+- name: Data directory owned by the container user (logs)
+  ansible.builtin.file:
+    path: "{{ deploy_home }}/vibetalk/data"
+    state: directory
+    owner: "{{ container_uid }}"
+    group: "{{ container_uid }}"
+    mode: "0755"
+
+- name: Backup directory
+  ansible.builtin.file:
+    path: "{{ deploy_home }}/backups"
+    state: directory
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: "0755"
+
+# Secrets are NOT stored in this repository. An empty .env is created only if there is none,
+# an existing one is never touched. Fill it in by hand (see docs/RUNBOOK.md).
+- name: Secrets file exists with strict permissions
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ deploy_home }}/vibetalk/.env"
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: "0600"
+    force: false
+
+- name: Daily database backup
+  ansible.builtin.cron:
+    name: "vibetalk postgres backup"
+    user: "{{ deploy_user }}"
+    minute: "{{ backup_minute }}"
+    hour: "{{ backup_hour }}"
+    job: "bash $HOME/vibetalk/backup.sh >> $HOME/backups/backup.log 2>&1"

@@ -1,0 +1,49 @@
+---
+- name: Install basic packages
+  ansible.builtin.apt:
+    name: [ca-certificates, curl, cron, ufw]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Make sure cron is running
+  ansible.builtin.service:
+    name: cron
+    state: started
+    enabled: true
+
+# Swap protects a small (2 GB) server from running out of memory.
+- name: Create the swap file
+  ansible.builtin.command: "fallocate -l {{ swap_size }} /swapfile"
+  args:
+    creates: /swapfile
+  register: swapfile_created
+
+- name: Restrict swap file permissions
+  ansible.builtin.file:
+    path: /swapfile
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Format the swap file
+  ansible.builtin.command: mkswap /swapfile
+  when: swapfile_created is changed
+
+- name: Mount swap at every boot
+  ansible.posix.mount:
+    path: none
+    src: /swapfile
+    fstype: swap
+    opts: sw
+    state: present
+
+- name: See which swap is active
+  ansible.builtin.command: swapon --show
+  register: swapon_status
+  changed_when: false
+  check_mode: false
+
+- name: Turn swap on
+  ansible.builtin.command: swapon /swapfile
+  when: "'/swapfile' not in swapon_status.stdout"

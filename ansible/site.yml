@@ -1,0 +1,18 @@
+---
+# Brings a server to the state VibeTalk needs. Safe to run again and again:
+# tasks that are already satisfied report "ok" and change nothing.
+#
+#   dry run:  ansible-playbook site.yml --check --diff
+#   real run: ansible-playbook site.yml
+#   one part: ansible-playbook site.yml --tags firewall
+- name: Configure the VibeTalk server
+  hosts: vibetalk
+  become: true
+  roles:
+    - { role: base, tags: [base] }
+    - { role: docker, tags: [docker] }
+    - { role: users, tags: [users] }
+    - { role: firewall, tags: [firewall] }
+    - { role: app, tags: [app] }
+    # last on purpose: after this root login and passwords are refused
+    - { role: ssh_hardening, tags: [ssh] }

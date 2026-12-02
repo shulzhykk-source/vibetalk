@@ -1,0 +1,30 @@
+---
+- name: The docker group exists
+  ansible.builtin.group:
+    name: docker
+    state: present
+
+- name: Create the deploy user
+  ansible.builtin.user:
+    name: "{{ deploy_user }}"
+    shell: /bin/bash
+    groups: [sudo, docker]
+    append: true
+    create_home: true
+
+- name: The deploy user can use sudo without a password
+  ansible.builtin.copy:
+    content: "{{ deploy_user }} ALL=(ALL) NOPASSWD:ALL\n"
+    dest: "/etc/sudoers.d/{{ deploy_user }}"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: "visudo -cf %s"
+
+- name: Allow these public keys to log in as the deploy user
+  ansible.posix.authorized_key:
+    user: "{{ deploy_user }}"
+    key: "{{ lookup('ansible.builtin.file', item) }}"
+    state: present
+    exclusive: false
+  loop: "{{ deploy_public_key_files }}"

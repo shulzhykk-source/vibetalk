@@ -1,0 +1,16 @@
+---
+# Only SSH is reachable from the internet. The bot needs no inbound ports (it polls Telegram)
+# and the database port is not published by Docker.
+- name: Allow SSH first (so enabling the firewall cannot lock us out)
+  community.general.ufw:
+    rule: allow
+    name: OpenSSH
+
+- name: Deny everything else coming in
+  community.general.ufw:
+    default: deny
+    direction: incoming
+
+- name: Turn the firewall on
+  community.general.ufw:
+    state: enabled

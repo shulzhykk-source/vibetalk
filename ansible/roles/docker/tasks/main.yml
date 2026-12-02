@@ -1,0 +1,24 @@
+---
+# Docker is installed with the official convenience script (as was done by hand before).
+# Trade-off: the version is not pinned. A stricter variant would use the Docker apt repository.
+- name: Check whether Docker is installed
+  ansible.builtin.stat:
+    path: /usr/bin/docker
+  register: docker_binary
+
+- name: Download the Docker install script
+  ansible.builtin.get_url:
+    url: https://get.docker.com
+    dest: /tmp/get-docker.sh
+    mode: "0755"
+  when: not docker_binary.stat.exists
+
+- name: Run the Docker install script
+  ansible.builtin.command: sh /tmp/get-docker.sh
+  when: not docker_binary.stat.exists
+
+- name: Docker starts at boot
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
