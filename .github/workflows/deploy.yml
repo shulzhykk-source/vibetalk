@@ -59,7 +59,7 @@ jobs:
           printf '%s\n' "$SERVER_HOST_KEY" > ~/.ssh/known_hosts
 
       - name: Copy compose file and deploy script
-        run: scp -o BatchMode=yes -i ~/.ssh/deploy_key docker-compose.yml scripts/deploy.sh scripts/backup.sh scripts/restore-test.sh scripts/replica-entrypoint.sh scripts/setup-replication.sh scripts/failover.sh scripts/failback.sh "$SERVER:vibetalk/"
+        run: scp -o BatchMode=yes -i ~/.ssh/deploy_key docker-compose.yml scripts/deploy.sh scripts/backup.sh scripts/restore-test.sh scripts/replica-entrypoint.sh scripts/setup-replication.sh scripts/failover.sh scripts/failback.sh scripts/alert.sh "$SERVER:vibetalk/"
 
       - name: Deploy
         env:
