@@ -1233,6 +1233,7 @@ async def cb_delete_yes(cb: types.CallbackQuery):
     uid = cb.from_user.id
     async with locks[uid]:
         db.delete_user_data(uid)
+        log.info("User %s deleted all their data via /delete_me", uid)
         sessions.pop(uid, None)
     await cb.answer("Удалено")
     await bot.send_message(cb.message.chat.id,
