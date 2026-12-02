@@ -21,10 +21,31 @@ documented in a [runbook](docs/RUNBOOK.md).
 | Reliability drills | Failover to the replica (14 s) and failback (25 s) rehearsed on the real server, no data lost | done |
 | Operations | [Runbook](docs/RUNBOOK.md) with 8 incident scenarios and an honest list of gaps | done |
 | Server hardening | SSH keys only, root login off, firewall, dedicated deploy user and robot key | done |
-| Infrastructure as Code | Terraform (server) and Ansible (configuration) | planned |
+| Infrastructure as Code | **OpenTofu** (server + firewall on DigitalOcean) and **Ansible** (configuration); a clean server was built and the playbook re-run with `changed=0` | done |
 | Cloud | Move to a managed cloud setup, off-site backups, replica on a separate machine | planned |
 | Monitoring | Prometheus + Grafana, alerts, a health check that tests the database | planned |
 | Security scanning | Image and dependency scanning in CI | planned |
+
+## Rebuild a server from scratch
+
+The whole server is reproducible from this repository (OpenTofu is the open-source fork of Terraform and uses the same HCL).
+
+1. Create the server and firewall (needs a DigitalOcean API token in the `DIGITALOCEAN_TOKEN` environment variable, never in a file):
+
+   ```
+   cd infra && tofu init && tofu apply
+   ```
+
+2. Copy `ansible/inventory.example.ini` to `ansible/inventory.ini`, put the new IP in it (first run as `root`), then configure the server:
+
+   ```
+   cd ansible && ansible-playbook site.yml
+   ```
+
+3. Fill in `~/vibetalk/.env` on the server (secrets are deliberately not in Ansible), then push to `main` so the pipeline deploys the app.
+4. Switch the inventory user to `deploy` (the playbook turns root login off) and run the playbook again: it must report `changed=0`.
+
+Remove a test server with `tofu destroy`.
 
 ## Architecture
 
