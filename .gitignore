@@ -10,3 +10,10 @@ __pycache__/
 .venv/
 
 ansible/inventory.ini
+
+# OpenTofu / Terraform (state can contain secrets)
+infra/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+crash.log
