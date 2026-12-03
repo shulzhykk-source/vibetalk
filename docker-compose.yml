@@ -87,6 +87,35 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  kids:
+    # Детский бот VibeTalk Kids: тот же образ, другой запуск, своя база и свои секреты (.env.kids).
+    image: ${IMAGE:-vibetalk:local}
+    container_name: vibetalk-kids
+    restart: unless-stopped
+    command: ["python", "kids_bot.py"]
+    env_file: .env.kids         # только то, что нужно детскому боту (токен, ключ Gemini, адрес его базы)
+    environment:
+      LOG_DIR: /data/logs
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - kidsdata:/data          # логи детского бота (отдельный том, чтобы не смешивать с основным)
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 volumes:
+  kidsdata:
   pgdata:
   pgreplica:
