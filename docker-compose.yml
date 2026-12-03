@@ -93,7 +93,9 @@ services:
     container_name: vibetalk-kids
     restart: unless-stopped
     command: ["python", "kids_bot.py"]
-    env_file: .env.kids         # только то, что нужно детскому боту (токен, ключ Gemini, адрес его базы)
+    env_file:                   # только то, что нужно детскому боту (токен, ключ Gemini, адрес его базы)
+      - path: .env.kids
+        required: false         # файла нет в git; на сервере он есть. Без него проверка в CI всё равно проходит
     environment:
       LOG_DIR: /data/logs
     depends_on:
