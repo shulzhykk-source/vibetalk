@@ -1245,6 +1245,27 @@ async def cb_delete_no(cb: types.CallbackQuery):
     await cb.answer("Ничего не удаляю 👌")
 
 
+@dp.message(Command("reply"))
+async def cmd_reply(message: types.Message):
+    # Admin only: '/reply USER_ID TEXT' sends the text to that user.
+    if not is_admin(message.from_user.id):
+        return
+    parts = (message.text or "").split(maxsplit=2)
+    if len(parts) < 3 or not parts[1].isdigit():
+        await message.answer("Использование: /reply НОМЕР ТЕКСТ")
+        return
+    target = int(parts[1])
+    text = parts[2][:1000]
+    try:
+        await bot.send_message(target, f"💬 Ответ от разработчика:\n{esc(text)}")
+    except Exception as e:
+        log.warning("Reply to user %s failed: %s", target, e)
+        await message.answer("Не получилось отправить: возможно, пользователь заблокировал бота.")
+        return
+    log.info("Admin %s replied to user %s", message.from_user.id, target)
+    await message.answer("Отправлено ✅")
+
+
 @dp.message(Command("feedback"))
 async def cmd_feedback(message: types.Message):
     get_session(message.from_user.id)["mode"] = "feedback"
@@ -1382,7 +1403,7 @@ async def handle_text(message: types.Message):
         elif mode == "feedback":
             s["mode"] = "chat"
             db.add_feedback(uid, "text", text=text[:500])
-            await alert(f"fb{uid}", f"💬 Отзыв от {uid}:\n{esc(text[:500])}", cooldown=0)
+            await alert(f"fb{uid}", f"💬 Отзыв от {uid}:\n{esc(text[:500])}\n\n/reply {uid}", cooldown=0)
             await message.answer("Спасибо! Передал разработчику 🙏", reply_markup=main_menu)
         elif s["scenario"]:
             await roleplay_turn(chat_id, uid, text=text)
