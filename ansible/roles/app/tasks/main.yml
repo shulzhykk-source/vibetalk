@@ -43,3 +43,9 @@
     minute: "{{ backup_minute }}"
     hour: "{{ backup_hour }}"
     job: "bash $HOME/vibetalk/backup.sh >> $HOME/backups/backup.log 2>&1"
+
+- name: Alert watchdog (every minute)
+  ansible.builtin.cron:
+    name: "vibetalk alert watchdog"
+    user: "{{ deploy_user }}"
+    job: "bash $HOME/vibetalk/alert.sh >> $HOME/backups/alert.log 2>&1"
