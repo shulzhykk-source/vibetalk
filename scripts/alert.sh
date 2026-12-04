@@ -46,6 +46,7 @@ check_container() {
 check_container vibetalk
 check_container vibetalk-db
 check_container vibetalk-db-replica
+check_container vibetalk-kids
 
 usage=$(df --output=pcent / | tail -1 | tr -dc '0-9')
 if [ "${usage:-0}" -ge 85 ]; then
