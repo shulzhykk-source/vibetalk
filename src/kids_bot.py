@@ -22,11 +22,12 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from kids import ai, safety, storage
 from kids.age_groups import AGE_GROUPS, get_group
 from kids.daily import phrase_of_the_day
-from kids.helpers import (caption, format_report, format_skills, is_russian, phrase_match, safe, same_word,
+from kids.helpers import (caption, closing_is_clean, count_heard, format_report, format_skills, is_russian, phrase_match, safe, same_word,
                           speakable, split_reply)
 from kids.prompts import build_system_prompt
 from kids.curriculum import next_module
 from kids.scenarios import get_scenario, list_scenarios
+from kids.transcription import read_hint
 
 LOG_DIR = os.getenv("LOG_DIR", "logs")
 os.makedirs(LOG_DIR, exist_ok=True)
@@ -142,6 +143,15 @@ def lesson_keyboard() -> InlineKeyboardMarkup:
     ])
 
 
+def practice_keyboard(english: str, age_key: str) -> InlineKeyboardMarkup:
+    """Под фразой для повторения: «Как читать?» (если есть подсказка) и «Закончить»."""
+    rows = []
+    if read_hint(english, age_key):
+        rows.append([InlineKeyboardButton(text="🔤 Как читать?", callback_data="tool:read")])
+    rows.append([InlineKeyboardButton(text="🏁 Закончить", callback_data="menu:stop")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 def stop_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏁 Закончить", callback_data="menu:stop")]])
 
@@ -253,6 +263,24 @@ async def on_tool(q: types.CallbackQuery):
     await send_voice(q.message, ". ".join(en for en, _ in say), caption=text, slow=True)
 
 
+@dp.callback_query(F.data == "tool:read")
+async def on_read(q: types.CallbackQuery):
+    """Русская подсказка к фразе, которую ребёнок сейчас повторяет."""
+    uid = q.from_user.id
+    st = STATE.get(uid)
+    kid = storage.get_kid(uid)
+    await q.answer()
+    english = None
+    if st and st.get("mode") == "learn":
+        english = st["items"][st["idx"]][0]
+    elif st and st.get("mode") == "review" and st.get("queue"):
+        english = st["queue"][0]
+    hint = read_hint(english, kid["age_group"]) if english and kid else None
+    if not hint:
+        return await q.message.answer("Подсказки для этой фразы пока нет 🙈 Слушай голос мисс Лили!")
+    await q.message.answer(f"🔤 <b>Как читать:</b>\n{safe(hint)}\n\n<i>Слушай голос мисс Лили, это только подсказка.</i>")
+
+
 @dp.callback_query(F.data.startswith("del:"))
 async def on_delete(q: types.CallbackQuery):
     if q.data == "del:yes":
@@ -340,14 +368,20 @@ async def start_review(message: types.Message, uid: int, after: str | None = Non
     if not kid or not kid["age_group"]:
         return await message.answer("Сначала выбери возраст 👇", reply_markup=age_keyboard())
     words = storage.due_words(uid, 3 if after else 5, today())
+    extra = False
+    if not words and not after:  # по расписанию пусто, но слова есть: даём свободную тренировку
+        words = storage.any_words(uid, 5)
+        extra = bool(words)
+        if extra:
+            await message.answer("Срочного повторения нет, но потренируем твои слова ещё раз 💪")
     if not words:
         if after == "phrase":
             return await start_phrase(message, uid)
         if after == "lesson":
             return await start_module(message, uid)
-        return await message.answer("Сегодня повторять нечего 🎉 Пройди урок, и появятся новые слова!",
+        return await message.answer("Сегодня повторять нечего 🎉 Пройди урок, и появятся первые слова!",
                                     reply_markup=main_keyboard())
-    STATE[uid] = {"mode": "review", "queue": [w["word"] for w in words], "right": 0, "after": after,
+    STATE[uid] = {"mode": "review", "queue": [w["word"] for w in words], "right": 0, "after": after, "extra": extra,
                   "tr": {w["word"]: w["translation"] or "" for w in words}, "age": kid["age_group"]}
     await ask_next_word(message, uid)
 
@@ -357,14 +391,15 @@ async def ask_next_word(message: types.Message, uid: int):
     word = st["queue"][0]
     ru = st["tr"].get(word, "")
     text = f"🔁 Повтори за мной (голосом 🎤):\n\n{caption(word, ru)}"
-    await send_voice(message, word, caption=text, slow=True, markup=stop_keyboard())
+    await send_voice(message, word, caption=text, slow=True, markup=practice_keyboard(word, st["age"]))
 
 
 async def review_answer(message: types.Message, uid: int, heard: str):
     st = STATE[uid]
     word = st["queue"].pop(0)
     ok = same_word(word, heard) or phrase_match(word, heard)
-    storage.review_word(uid, word, ok, today())
+    if not st.get("extra"):  # свободная тренировка не двигает расписание
+        storage.review_word(uid, word, ok, today())
     if ok:
         st["right"] += 1
         await message.answer("✅ Отлично!")
@@ -372,7 +407,7 @@ async def review_answer(message: types.Message, uid: int, heard: str):
         await message.answer(f"Почти! Правильно: <b>{safe(word)}</b>. Повторим ещё 😉")
     if st["queue"]:
         return await ask_next_word(message, uid)
-    if st["right"]:
+    if st["right"] and not st.get("extra"):  # за свободную тренировку звёзды не даём (нельзя «накрутить»)
         storage.add_stars(uid, st["right"] * 2, today())
     if st.get("after") == "phrase":
         await message.answer(f"Слова повторили! +{st['right'] * 2} ⭐")
@@ -381,7 +416,8 @@ async def review_answer(message: types.Message, uid: int, heard: str):
         await message.answer(f"Разминка готова! +{st['right'] * 2} ⭐ Теперь новый урок 🚀")
         return await start_module(message, uid)
     STATE.pop(uid, None)
-    await message.answer(f"🏁 Готово! Верно: {st['right']}. +{st['right'] * 2} ⭐", reply_markup=main_keyboard())
+    bonus = "" if st.get("extra") else f" +{st['right'] * 2} ⭐"
+    await message.answer(f"🏁 Готово! Верно: {st['right']}.{bonus}", reply_markup=main_keyboard())
 
 
 # ---------------------------------------------------------------- урок по ступеням
@@ -418,7 +454,7 @@ async def ask_learn_item(message: types.Message, uid: int, retry: bool = False):
     head = "Почти! Послушай ещё раз 🎤" if retry else f"📖 Фраза {st['idx'] + 1} из {len(st['items'])}. Повтори голосом 🎤"
     age_key = storage.get_kid(uid)["age_group"]
     await send_voice(message, en, caption=f"{head}\n\n{caption(en, ru)}", slow=retry or is_slow(age_key),
-                     markup=stop_keyboard())
+                     markup=practice_keyboard(en, age_key))
 
 
 async def learn_answer(message: types.Message, uid: int, heard: str):
@@ -601,8 +637,12 @@ async def handle_input(message: types.Message, text: str):
         return await message.answer("👩‍🏫 Ой, я задумалась… Скажи ещё раз!")
 
     user_turns = sum(1 for m in history if m["role"] == "user")
-    goal_done = "[GOAL_DONE]" in raw and user_turns >= MIN_GOAL_TURNS  # слишком ранний «конец» не засчитываем
     en, ru, tip = split_reply(raw)
+    said = [m["content"] for m in history if m["role"] == "user"]
+    # «Конец» засчитываем, только если: достаточно ответов, ребёнок сам сказал нужные слова
+    # и финальная фраза ничего у него не просит (иначе ИИ поторопился).
+    goal_done = ("[GOAL_DONE]" in raw and user_turns >= MIN_GOAL_TURNS and closing_is_clean(en)
+                 and count_heard(said, scenario["words"]) >= scenario.get("heard_min", 0))
     safe_en = safety.check_bot_reply(en)
     if safe_en != en:  # фильтр сработал: перевод к подменённой фразе не годится
         en, ru, tip = safe_en, "", ""

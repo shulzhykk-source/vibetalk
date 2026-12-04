@@ -68,3 +68,17 @@ def test_report_and_skills_show_missions():
 
 def test_phrase_match_accepts_name_phrase():
     assert helpers.phrase_match("My name is...", "My name is Anna")
+
+
+def test_count_heard_needs_every_number():
+    nums = ["one", "two", "three", "four", "five"]
+    assert helpers.count_heard(["one", "two", "three", "four"], nums) == 4
+    assert helpers.count_heard(["one two three", "four", "five"], nums) == 5
+    assert helpers.count_heard(["tree"], ["three"]) == 1  # неточное распознавание
+    assert helpers.count_heard(["thank you very much"], ["thank you"]) == 1
+
+
+def test_closing_must_not_ask_anything():
+    assert not helpers.closing_is_clean("Brilliant! FIVE! Say: FIVE!")
+    assert not helpers.closing_is_clean("Great! Can you say red?")
+    assert helpers.closing_is_clean("Wonderful! You can count to five!")

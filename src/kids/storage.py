@@ -115,13 +115,13 @@ def use_turn(user_id: int, limit: int, today: date | None = None) -> bool:
 
 
 def add_words(user_id: int, words: list[tuple[str, str]], today: date | None = None):
-    """words: [(слово, перевод)]. Уже известные слова не трогаем."""
+    """words: [(слово, перевод)]. Новые слова повторяем уже сегодня; известные не трогаем."""
     today = today or date.today()
     with connect() as c:
         for word, translation in words:
             c.execute("""INSERT INTO kid_words (user_id, word, translation, due, added_day)
                          VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING""",
-                      (user_id, word.strip().lower(), translation, today + timedelta(days=1), today))
+                      (user_id, word.strip().lower(), translation, today, today))
 
 
 def due_words(user_id: int, limit: int = 5, today: date | None = None) -> list[dict]:
@@ -130,6 +130,13 @@ def due_words(user_id: int, limit: int = 5, today: date | None = None) -> list[d
         return c.execute("""SELECT word, translation, box FROM kid_words
                             WHERE user_id = %s AND due <= %s ORDER BY due, box LIMIT %s""",
                          (user_id, today, limit)).fetchall()
+
+
+def any_words(user_id: int, limit: int = 5) -> list[dict]:
+    """Слова для свободной тренировки, когда по расписанию ничего не пора повторять (сначала самые слабые)."""
+    with connect() as c:
+        return c.execute("""SELECT word, translation, box FROM kid_words
+                            WHERE user_id = %s ORDER BY box, random() LIMIT %s""", (user_id, limit)).fetchall()
 
 
 def review_word(user_id: int, word: str, correct: bool, today: date | None = None):

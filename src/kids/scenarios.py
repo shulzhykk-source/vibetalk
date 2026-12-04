@@ -245,6 +245,9 @@ for _key, _group in SCENARIOS.items():
         _s["can_do"] = CAN_DO.get(f"{_key}:{_s['id']}", "")
 
 
+# Сколько слов из списка ребёнок должен реально произнести, чтобы задание можно было засчитать.
+HEARD_MIN = {"4_6:numbers": 5, "4_6:greet": 4, "4_6:animals": 3, "4_6:colors": 3, "4_6:body": 3, "4_6:family": 3}
+
 from .curriculum import LESSONS  # noqa: E402  (данные программы обучения лежат отдельно)
 
 for _key, _group in SCENARIOS.items():
@@ -252,6 +255,7 @@ for _key, _group in SCENARIOS.items():
         _lesson = LESSONS.get(f"{_key}:{_s['id']}", {})
         _s["learn"] = _lesson.get("learn", [])
         _s["mission"] = _lesson.get("mission", "")
+        _s["heard_min"] = HEARD_MIN.get(f"{_key}:{_s['id']}", 0)
 
 
 def list_scenarios(age_key: str) -> list[dict]:

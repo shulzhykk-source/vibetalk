@@ -90,3 +90,30 @@ def format_skills(can_dos: list[str], total_words: int, learned_words: int, miss
     return (f"🏅 <b>Я умею</b>\n\n{lines}\n\n"
             f"📚 Слов и фраз в коллекции: {total_words}, выучено: {learned_words}\n"
             f"🌍 Миссий в жизни выполнено: {missions}")
+
+
+def _tokens(text: str) -> list[str]:
+    return re.findall(r"[a-z']+", (text or "").lower())
+
+
+def count_heard(user_texts: list[str], words: list[str]) -> int:
+    """Сколько из слов ребёнок реально произнёс (с допуском на неточное распознавание речи)."""
+    said = _tokens(" ".join(user_texts))
+    joined = " ".join(said)
+    found = 0
+    for w in words:
+        parts = _tokens(w)
+        if not parts:
+            continue
+        if len(parts) > 1:
+            ok = " ".join(parts) in joined
+        else:
+            ok = any(difflib.SequenceMatcher(None, parts[0], t).ratio() >= 0.8 for t in said)
+        found += ok
+    return found
+
+
+def closing_is_clean(en: str) -> bool:
+    """Финальная похвала не должна ничего просить у ребёнка (вопрос, «Say: …», «Repeat»)."""
+    low = (en or "").lower()
+    return "?" not in low and not re.search(r"\b(say|repeat|try|tell me|can you|let's)\b", low)
