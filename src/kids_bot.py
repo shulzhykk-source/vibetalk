@@ -95,6 +95,15 @@ def games_keyboard(age_key: str) -> InlineKeyboardMarkup:
     return kb.as_markup()
 
 
+def lesson_keyboard() -> InlineKeyboardMarkup:
+    """Кнопки под сообщением робота: послушать, перевод и подсказка, закончить."""
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🔊 Послушать", callback_data="tool:hear"),
+         InlineKeyboardButton(text="💡 Перевод и подсказка", callback_data="tool:hint")],
+        [InlineKeyboardButton(text="🏁 Закончить", callback_data="menu:stop")],
+    ])
+
+
 def stop_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏁 Закончить", callback_data="menu:stop")]])
 
@@ -161,6 +170,34 @@ async def on_age(q: types.CallbackQuery):
     await q.answer()
 
 
+@dp.callback_query(F.data.in_({"tool:hear", "tool:hint"}))
+async def on_tool(q: types.CallbackQuery):
+    uid = q.from_user.id
+    st = STATE.get(uid)
+    kid = storage.get_kid(uid)
+    if not st or not st.get("last") or not kid:
+        return await q.answer("Выбери игру в /menu 🙂", show_alert=True)
+    await q.answer()
+    last = st["last"]
+    if q.data == "tool:hear":
+        return await send_voice(q.message, last)
+    if "hint" not in st:
+        if not global_turn_ok():
+            return await q.message.answer("Я сегодня очень устал 😴 Приходи завтра!")
+        try:
+            data = await ai.explain(last, get_group(kid["age_group"]).title)
+        except Exception:
+            log.warning("Подсказка не удалась", exc_info=True)
+            return await q.message.answer("Не получилось, попробуй ещё раз 🙏")
+        st["hint"] = data
+    data = st["hint"]
+    lines = [f"🇷🇺 {safe(data['ru'])}"] if data["ru"] else []
+    say = [safety.check_bot_reply(x) for x in data["say"]]
+    if say:
+        lines.append("\n💬 Можно ответить:\n" + "\n".join(f"• {safe(x)}" for x in say))
+    await q.message.answer("\n".join(lines) or "Подсказки пока нет 🙈")
+
+
 @dp.callback_query(F.data.startswith("del:"))
 async def on_delete(q: types.CallbackQuery):
     if q.data == "del:yes":
@@ -186,11 +223,11 @@ async def on_menu(q: types.CallbackQuery):
         scenario = get_scenario(age_key, value)
         if not scenario:
             return
-        STATE[uid] = {"mode": "lesson", "scenario_id": scenario["id"],
+        STATE[uid] = {"mode": "lesson", "scenario_id": scenario["id"], "last": scenario["opening"],
                       "history": [{"role": "assistant", "content": scenario["opening"]}]}
         hint = "\n\n🎤 Можно ответить голосом!" if get_group(age_key).voice_first else ""
         await q.message.edit_text(f"{scenario['title']}\n\n🤖 {safe(scenario['opening'])}{hint}",
-                                  reply_markup=stop_keyboard())
+                                  reply_markup=lesson_keyboard())
     elif value == "stop":
         await finish(q.message, uid, age_key, completed=False)
     elif value == "stars":
@@ -328,10 +365,12 @@ async def handle_input(message: types.Message, text: str):
     goal_done = "[GOAL_DONE]" in reply
     reply = safety.check_bot_reply(reply.replace("[GOAL_DONE]", "").strip())
     history.append({"role": "assistant", "content": reply})
+    st["last"] = reply
+    st.pop("hint", None)
 
     group = get_group(age_key)
     stars = storage.add_stars(uid, group.stars_per_answer, today())
-    await message.answer(f"🤖 {safe(reply)}\n\n⭐ {stars}", reply_markup=stop_keyboard())
+    await message.answer(f"🤖 {safe(reply)}\n\n⭐ {stars}", reply_markup=lesson_keyboard())
     if group.voice_first:
         await send_voice(message, reply)
     if goal_done:
