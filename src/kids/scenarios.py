@@ -30,7 +30,7 @@ SCENARIOS = {
     "7_9": [
         {"id": "hello", "title": "👋 Знакомство",
          "goal": "Say hello, your first name and age, ask 'How are you?'.",
-         "opening": "Hi! I'm Vibby 🤖. What's your name?",
+         "opening": "Hi! I'm Miss Lily 👋. How are you today?",
          "words": ["hello", "name", "years old", "friend"]},
         {"id": "pet", "title": "🐾 Мой питомец",
          "goal": "Describe a pet or favourite animal in 2–3 sentences.",
@@ -48,7 +48,7 @@ SCENARIOS = {
     "10_12": [
         {"id": "school", "title": "🏫 Новый одноклассник",
          "goal": "Introduce yourself to a new classmate and ask 3 questions.",
-         "opening": "Hi! I'm Sam, I'm new here 😊. What's your name?",
+         "opening": "Hi! I'm Sam, I'm new here 😊. Do you like your school?",
          "words": ["classmate", "subject", "break", "teacher"]},
         {"id": "shop", "title": "🛒 В магазине",
          "goal": "Buy a snack: ask the price and say thank you.",
@@ -94,3 +94,27 @@ def get_scenario(age_key: str, scenario_id: str) -> dict | None:
         if s["id"] == scenario_id:
             return s
     return None
+
+
+# Перевод первой реплики (для подписи под голосовым и для родителей)
+OPENING_RU = {
+    "animals": "Привет! Смотри! Кто это? Кошка? Скажи: «cat»!",
+    "colors": "Привет! Это яблоко КРАСНОЕ. Скажи: «red»!",
+    "numbers": "Давай считать! ОДИН! Скажи: «one»!",
+    "family": "Привет! Кто это? МАМА! Скажи: «mom»!",
+    "hello": "Привет! Я мисс Лили. Как у тебя дела сегодня?",
+    "pet": "У тебя есть питомец?",
+    "food": "Я обожаю пиццу! А какая еда нравится тебе?",
+    "toys": "Какая у тебя любимая игрушка?",
+    "school": "Привет! Я Сэм, я здесь новенький. Тебе нравится твоя школа?",
+    "shop": "Здравствуйте! Добро пожаловать в магазин. Чем могу помочь?",
+    "hobby": "Чем ты любишь заниматься после школы?",
+    "weekend": "Привет! Что ты делал(а) на прошлых выходных?",
+    "games": "Йоу! Во что ты сейчас играешь?",
+    "music": "Что сейчас в твоём плейлисте?",
+    "travel": "Добрый день! Можно ваш паспорт, пожалуйста?",
+    "exam": "Давай потренируемся к устному экзамену. Тема: полезны ли соцсети подросткам? Что ты думаешь?",
+}
+for _group in SCENARIOS.values():
+    for _s in _group:
+        _s["opening_ru"] = OPENING_RU.get(_s["id"], "")

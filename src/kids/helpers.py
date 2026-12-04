@@ -39,3 +39,27 @@ def speakable(reply: str) -> str:
     text = re.sub(r"\[[^\]]*\]|\([^)]*[а-яА-ЯёЁ][^)]*\)", "", reply or "")
     text = re.sub(r"[^\w\s.,!?'-]", "", text)
     return re.sub(r"\s+", " ", text).strip()
+
+
+def is_russian(text: str) -> bool:
+    """Ребёнок говорит по-русски? (больше половины букв кириллица)"""
+    letters = [c for c in (text or "") if c.isalpha()]
+    if not letters:
+        return False
+    cyr = sum(1 for c in letters if "а" <= c.lower() <= "я" or c.lower() == "ё")
+    return cyr / len(letters) > 0.5
+
+
+def split_reply(raw: str) -> tuple[str, str]:
+    """Ответ ИИ 'English ||| Русский' -> (english, русский). Тег [GOAL_DONE] убирается."""
+    clean = (raw or "").replace("[GOAL_DONE]", "").strip()
+    en, _, ru = clean.partition("|||")
+    return en.strip(), ru.strip()
+
+
+def caption(en: str, ru: str = "") -> str:
+    """Подпись под голосовым: английский и перевод (HTML)."""
+    text = f"🇬🇧 {safe(en)}"
+    if ru:
+        text += f"\n\n🇷🇺 {safe(ru)}"
+    return text
