@@ -50,16 +50,19 @@ def is_russian(text: str) -> bool:
     return cyr / len(letters) > 0.5
 
 
-def split_reply(raw: str) -> tuple[str, str]:
-    """Ответ ИИ 'English ||| Русский' -> (english, русский). Тег [GOAL_DONE] убирается."""
+def split_reply(raw: str) -> tuple[str, str, str]:
+    """Ответ ИИ 'English ||| Русский ||| совет' -> (english, русский, совет). Тег [GOAL_DONE] убирается."""
     clean = (raw or "").replace("[GOAL_DONE]", "").strip()
-    en, _, ru = clean.partition("|||")
-    return en.strip(), ru.strip()
+    parts = [p.strip() for p in clean.split("|||")]
+    parts += [""] * (3 - len(parts))
+    return parts[0], parts[1], " ".join(p for p in parts[2:] if p)
 
 
-def caption(en: str, ru: str = "") -> str:
-    """Подпись под голосовым: английский и перевод (HTML)."""
+def caption(en: str, ru: str = "", tip: str = "") -> str:
+    """Подпись под голосовым: английский, перевод и (если есть) совет по ошибке (HTML)."""
     text = f"🇬🇧 {safe(en)}"
     if ru:
         text += f"\n\n🇷🇺 {safe(ru)}"
+    if tip:
+        text += f"\n\n✏️ {safe(tip)}"
     return text

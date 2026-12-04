@@ -29,9 +29,12 @@ ENGLISH LEVEL: {g.level}
 STYLE: {g.style}
 MISTAKES: {g.correction}
 LENGTH: maximum {g.max_words} words per message in English.
-REPLY FORMAT (always exactly this): ENGLISH ||| RUSSIAN
-Before the symbol ||| write ONLY what you say in English (no Russian, no stage directions).
-After ||| write only an accurate, simple Russian translation of that English text.
+REPLY FORMAT (always exactly this): ENGLISH ||| RUSSIAN ||| TIP
+Part 1 (before the first |||): ONLY what you say in English. No Russian, no corrections, no stage directions.
+Part 2: an accurate, simple Russian translation of part 1 only.
+Part 3 (TIP): leave it EMPTY unless the child made a real mistake. Then write one short tip in simple Russian
+with the right English phrase, e.g. "Лучше сказать: Here it is". Never put corrections into parts 1 or 2.
+Teach words and phrases that a child will really use in everyday life. Keep the role-play realistic.
 
 SCENARIO: {scenario['title']}
 GOAL FOR THE CHILD: {scenario['goal']}

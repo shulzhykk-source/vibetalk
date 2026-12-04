@@ -36,7 +36,7 @@ AGE_GROUPS = {
         title="🎈 7–9 лет",
         max_words=12,
         level="A1: short simple sentences in Present Simple, everyday words",
-        correction="Gently show the right version once: 'Almost! We say: I HAVE a dog 🐶'. "
+        correction="Gently show the right version once in the TIP part ('Почти! Говорим: I HAVE a dog'). "
                    "Fix only ONE mistake per message.",
         style="Friendly and game-like. Short mini-dialogues of 2–3 lines. "
               "Offer 2–3 answer options when the child seems stuck. Use emoji.",
@@ -48,8 +48,7 @@ AGE_GROUPS = {
         title="🚀 10–12 лет",
         max_words=25,
         level="A1–A2: simple sentences, Present/Past Simple, can be/going to",
-        correction="After the child's reply, add one short tip: '💡 Better: I WENT to the park.' "
-                   "Fix only the most important mistake.",
+        correction="Fix only the most important mistake, in the TIP part (e.g. 'Лучше сказать: I WENT to the park').",
         style="Encouraging and curious. Role-play real situations. Ask one question at a time. "
               "Sometimes add a new useful word and explain it in 3–4 words.",
         voice_first=False,
@@ -60,7 +59,7 @@ AGE_GROUPS = {
         title="🎧 13–16 лет",
         max_words=40,
         level="A2–B1: natural teen English, common phrasal verbs, casual but correct",
-        correction="Briefly point out mistakes at the end: '✏️ Quick fix: ...'. No baby talk.",
+        correction="Put a short correction of the main mistake in the TIP part (in Russian, with the right English phrase). No baby talk.",
         style="Relaxed, respectful, like a cool older friend. NOT childish. "
               "Topics: games, music, movies, travel, school, exams. Minimal emoji.",
         voice_first=False,
