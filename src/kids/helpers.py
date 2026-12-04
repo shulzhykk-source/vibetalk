@@ -1,5 +1,6 @@
 """Мелкие чистые функции детского бота (без Telegram и базы): их легко тестировать."""
 
+import difflib
 import html
 import re
 
@@ -66,3 +67,24 @@ def caption(en: str, ru: str = "", tip: str = "") -> str:
     if tip:
         text += f"\n\n✏️ {safe(tip)}"
     return text
+
+
+def phrase_match(expected: str, heard: str) -> bool:
+    """Ребёнок повторил фразу достаточно похоже? (допускаем небольшие неточности распознавания)"""
+    def norm(t: str) -> str:
+        return " ".join(re.findall(r"[a-z']+", (t or "").lower()))
+
+    want, got = norm(expected), norm(heard)
+    if not want or not got:
+        return False
+    return difflib.SequenceMatcher(None, want, got).ratio() >= 0.75
+
+
+def format_skills(can_dos: list[str], total_words: int, learned_words: int) -> str:
+    """Раздел «Я умею» (HTML)."""
+    if can_dos:
+        lines = "\n".join(f"✅ {safe(c[:1].upper() + c[1:])}" for c in can_dos)
+    else:
+        lines = "Пока пусто. Пройди первую игру, и здесь появится первое умение! 🌱"
+    return (f"🏅 <b>Я умею</b>\n\n{lines}\n\n"
+            f"📚 Слов в коллекции: {total_words}, выучено: {learned_words}")

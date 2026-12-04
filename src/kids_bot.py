@@ -21,7 +21,9 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from kids import ai, safety, storage
 from kids.age_groups import AGE_GROUPS, get_group
-from kids.helpers import caption, format_report, is_russian, safe, same_word, speakable, split_reply
+from kids.daily import phrase_of_the_day
+from kids.helpers import (caption, format_report, format_skills, is_russian, phrase_match, safe, same_word,
+                          speakable, split_reply)
 from kids.prompts import build_system_prompt
 from kids.scenarios import get_scenario, list_scenarios
 
@@ -92,13 +94,15 @@ def age_keyboard() -> InlineKeyboardMarkup:
 
 def games_keyboard(age_key: str) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
+    kb.button(text="🌟 Занятие дня (5 минут)", callback_data="menu:daily")
     for s in list_scenarios(age_key):
         kb.button(text=s["title"], callback_data=f"sc:{s['id']}")
     kb.button(text="📚 Повторить слова", callback_data="menu:words")
+    kb.button(text="🏅 Я умею", callback_data="menu:skills")
     kb.button(text="⭐ Мои звёзды", callback_data="menu:stars")
     kb.button(text="👪 Отчёт родителю", callback_data="menu:report")
     games = len(list_scenarios(age_key))
-    kb.adjust(*([2] * (games // 2) + ([1] if games % 2 else [])), 1, 1, 1)
+    kb.adjust(1, *([2] * (games // 2) + ([1] if games % 2 else [])), 1, 1, 1, 1)
     return kb.as_markup()
 
 
@@ -152,6 +156,20 @@ async def cmd_report(message: types.Message):
 @dp.message(Command("words"))
 async def cmd_words(message: types.Message):
     await start_review(message, message.from_user.id)
+
+
+@dp.message(Command("today"))
+async def cmd_today(message: types.Message):
+    await start_daily(message, message.from_user.id)
+
+
+@dp.message(Command("skills"))
+async def cmd_skills(message: types.Message):
+    kid = storage.get_kid(message.from_user.id)
+    if not kid or not kid["age_group"]:
+        return await cmd_start(message)
+    await message.answer(skills_text(message.from_user.id, kid["age_group"]),
+                         reply_markup=games_keyboard(kid["age_group"]))
 
 
 @dp.message(Command("delete_me"))
@@ -246,19 +264,33 @@ async def on_menu(q: types.CallbackQuery):
                                   reply_markup=games_keyboard(age_key))
     elif value == "words":
         await start_review(q.message, uid)
+    elif value == "daily":
+        await start_daily(q.message, uid)
+    elif value == "skills":
+        await q.message.edit_text(skills_text(uid, age_key), reply_markup=games_keyboard(age_key))
 
 
 # ---------------------------------------------------------------- повторение слов
 
-async def start_review(message: types.Message, uid: int):
+def skills_text(uid: int, age_key: str) -> str:
+    done = set(storage.completed_scenarios(uid))
+    can_dos = [sc["can_do"] for sc in list_scenarios(age_key) if sc["id"] in done and sc.get("can_do")]
+    total, learned = storage.word_counts(uid)
+    return format_skills(can_dos, total, learned)
+
+
+async def start_review(message: types.Message, uid: int, after: str | None = None):
+    """Повторение слов. after='phrase': это разминка «Занятия дня», потом идёт фраза дня."""
     kid = storage.get_kid(uid)
     if not kid or not kid["age_group"]:
         return await message.answer("Сначала выбери возраст 👇", reply_markup=age_keyboard())
-    words = storage.due_words(uid, 5, today())
+    words = storage.due_words(uid, 3 if after else 5, today())
     if not words:
+        if after == "phrase":
+            return await start_phrase(message, uid)
         return await message.answer("Сегодня повторять нечего 🎉 Сыграй в игру и появятся новые слова!",
                                     reply_markup=games_keyboard(kid["age_group"]))
-    STATE[uid] = {"mode": "review", "queue": [w["word"] for w in words], "right": 0,
+    STATE[uid] = {"mode": "review", "queue": [w["word"] for w in words], "right": 0, "after": after,
                   "tr": {w["word"]: w["translation"] or "" for w in words}, "age": kid["age_group"]}
     await ask_next_word(message, uid)
 
@@ -286,9 +318,54 @@ async def review_answer(message: types.Message, uid: int, heard: str):
     kid = storage.get_kid(uid)
     if st["right"]:
         storage.add_stars(uid, st["right"] * 2, today())
+    if st.get("after") == "phrase":
+        await message.answer(f"Слова повторили! +{st['right'] * 2} ⭐")
+        return await start_phrase(message, uid)
     STATE.pop(uid, None)
     await message.answer(f"🏁 Готово! Верно: {st['right']}. +{st['right'] * 2} ⭐",
                          reply_markup=games_keyboard(kid["age_group"]))
+
+
+# ---------------------------------------------------------------- занятие дня
+
+async def start_daily(message: types.Message, uid: int):
+    """5 минут: разминка из старых слов, потом фраза дня, потом можно выбрать игру."""
+    kid = storage.get_kid(uid)
+    if not kid or not kid["age_group"]:
+        return await message.answer("Сначала выбери возраст 👇", reply_markup=age_keyboard())
+    await message.answer("🌟 <b>Занятие дня</b>: слова, фраза и игра, всего 5 минут!")
+    await start_review(message, uid, after="phrase")
+
+
+async def start_phrase(message: types.Message, uid: int):
+    kid = storage.get_kid(uid)
+    age_key = kid["age_group"]
+    en, ru = phrase_of_the_day(age_key, today())
+    STATE[uid] = {"mode": "phrase", "phrase": (en, ru), "tries": 0}
+    await send_voice(message, en, caption=f"🌟 <b>Фраза дня</b>. Повтори голосом 🎤\n\n{caption(en, ru)}",
+                     slow=is_slow(age_key), markup=stop_keyboard())
+
+
+async def phrase_answer(message: types.Message, uid: int, heard: str):
+    st = STATE[uid]
+    en, ru = st["phrase"]
+    kid = storage.get_kid(uid)
+    age_key = kid["age_group"]
+    if phrase_match(en, heard):
+        bonus = 3 if storage.claim_daily(uid, today()) else 0
+        if bonus:
+            storage.add_stars(uid, bonus, today())
+        STATE.pop(uid, None)
+        await message.answer("✅ Отлично, у тебя получилось!" + (f" +{bonus} ⭐" if bonus else ""))
+        return await message.answer("Занятие дня готово 🎉 Теперь можно выбрать игру 👇",
+                                    reply_markup=games_keyboard(age_key))
+    st["tries"] += 1
+    if st["tries"] >= 2:
+        STATE.pop(uid, None)
+        return await message.answer(f"Ничего, повторим завтра! Правильно так: <b>{safe(en)}</b> 🙂\n"
+                                    "Выбери игру 👇", reply_markup=games_keyboard(age_key))
+    await send_voice(message, en, caption=f"Почти! Послушай ещё раз и повтори 🎤\n\n{caption(en, ru)}",
+                     slow=True, markup=stop_keyboard())
 
 
 # ---------------------------------------------------------------- диалог
@@ -363,6 +440,8 @@ async def handle_input(message: types.Message, text: str):
 
     if st["mode"] == "review":
         return await review_answer(message, uid, text)
+    if st["mode"] == "phrase":
+        return await phrase_answer(message, uid, text)
 
     age_key = kid["age_group"]
     if not storage.use_turn(uid, DAILY_LIMIT, today()):
