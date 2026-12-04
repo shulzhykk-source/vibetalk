@@ -37,3 +37,18 @@ async def speak(text: str, filename: str, slow: bool = True) -> str:
     """Озвучка английской фразы. Для детей по умолчанию медленно."""
     return await ai_helper.text_to_speech(text, filename, voice="en-US-AriaNeural",
                                           rate="-30%" if slow else "-10%")
+
+
+async def explain(english: str, age_title: str) -> dict:
+    """Перевод фразы робота и 2 коротких примера ответа (по запросу ребёнка, кнопка «Подсказка»)."""
+    system = (
+        "You help a child who learns English (native language: Russian). "
+        f"Child's age group: {age_title}. Given the robot's English message, return ONLY JSON: "
+        '{"ru": "simple, friendly Russian translation (short)", '
+        '"say": ["very short English answer 1", "very short English answer 2"]}. '
+        "The answers must be simple, polite, and fit the message. No personal data, no links."
+    )
+    res = await ai_helper.ask_json(
+        [T.Content(role="user", parts=[T.Part.from_text(text=english)])], system, attempts=2)
+    say = [str(x).strip() for x in (res.get("say") or []) if str(x).strip()][:2]
+    return {"ru": str(res.get("ru", "")).strip(), "say": say}
