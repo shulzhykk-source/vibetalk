@@ -37,6 +37,7 @@ def init_db():
                 parent_chat_id BIGINT,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT now()
             )""")
+        c.execute("ALTER TABLE kids ADD COLUMN IF NOT EXISTS daily_day DATE")
         c.execute("""
             CREATE TABLE IF NOT EXISTS kid_words (
                 user_id BIGINT NOT NULL REFERENCES kids(user_id) ON DELETE CASCADE,
@@ -157,6 +158,32 @@ def weekly_report(user_id: int, today: date | None = None) -> dict:
                       (since, srs.MAX_BOX, user_id)).fetchone()
         k = c.execute("SELECT stars, streak FROM kids WHERE user_id = %s", (user_id,)).fetchone()
     return {**s, **w, **(k or {"stars": 0, "streak": 0})}
+
+
+def claim_daily(user_id: int, today: date | None = None) -> bool:
+    """Награда за «Занятие дня» один раз в день. True, если сегодня её ещё не получали."""
+    today = today or date.today()
+    with connect() as c:
+        row = c.execute("""UPDATE kids SET daily_day = %s
+                           WHERE user_id = %s AND (daily_day IS NULL OR daily_day < %s) RETURNING 1 AS ok""",
+                        (today, user_id, today)).fetchone()
+        return row is not None
+
+
+def completed_scenarios(user_id: int) -> list[str]:
+    """Коды игр, которые ребёнок прошёл до конца хотя бы раз."""
+    with connect() as c:
+        rows = c.execute("SELECT DISTINCT scenario_id FROM kid_sessions WHERE user_id = %s AND completed",
+                         (user_id,)).fetchall()
+    return [r["scenario_id"] for r in rows]
+
+
+def word_counts(user_id: int) -> tuple[int, int]:
+    """(всего слов в коллекции, из них выучено)."""
+    with connect() as c:
+        r = c.execute("""SELECT count(*) AS total, count(*) FILTER (WHERE box >= %s) AS learned
+                         FROM kid_words WHERE user_id = %s""", (srs.MAX_BOX, user_id)).fetchone()
+    return r["total"], r["learned"]
 
 
 def delete_kid(user_id: int):

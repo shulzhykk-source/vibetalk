@@ -44,3 +44,17 @@ def test_caption_escapes_and_shows_translation():
     assert "&lt;b&gt;" in text and "🇷🇺 перевод" in text
     assert "🇷🇺" not in helpers.caption("Hi")
     assert "✏️ совет" in helpers.caption("Hi", "Привет", "совет")
+
+
+def test_phrase_match_is_tolerant_but_not_too_much():
+    assert helpers.phrase_match("Can I have some water, please?", "can i have some water please")
+    assert helpers.phrase_match("Thank you!", "Thank you")
+    assert helpers.phrase_match("I'm hungry.", "I am hungry")
+    assert not helpers.phrase_match("Thank you!", "Hello")
+    assert not helpers.phrase_match("Thank you!", "")
+
+
+def test_format_skills():
+    text = helpers.format_skills(["назвать цвета"], 10, 2)
+    assert "✅ Назвать цвета" in text and "10" in text
+    assert "Пока пусто" in helpers.format_skills([], 0, 0)
