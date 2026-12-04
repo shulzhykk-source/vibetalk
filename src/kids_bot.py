@@ -25,6 +25,7 @@ from kids.daily import phrase_of_the_day
 from kids.helpers import (caption, format_report, format_skills, is_russian, phrase_match, safe, same_word,
                           speakable, split_reply)
 from kids.prompts import build_system_prompt
+from kids.curriculum import next_module
 from kids.scenarios import get_scenario, list_scenarios
 
 LOG_DIR = os.getenv("LOG_DIR", "logs")
@@ -92,18 +93,45 @@ def age_keyboard() -> InlineKeyboardMarkup:
     return kb.as_markup()
 
 
-def games_keyboard(age_key: str) -> InlineKeyboardMarkup:
+def main_keyboard() -> InlineKeyboardMarkup:
+    """Главное меню: одна большая кнопка, дальше бот ведёт сам."""
     kb = InlineKeyboardBuilder()
-    kb.button(text="🌟 Занятие дня (5 минут)", callback_data="menu:daily")
-    for s in list_scenarios(age_key):
-        kb.button(text=s["title"], callback_data=f"sc:{s['id']}")
-    kb.button(text="📚 Повторить слова", callback_data="menu:words")
+    kb.button(text="▶️ Заниматься", callback_data="menu:go")
     kb.button(text="🏅 Я умею", callback_data="menu:skills")
-    kb.button(text="⭐ Мои звёзды", callback_data="menu:stars")
-    kb.button(text="👪 Отчёт родителю", callback_data="menu:report")
-    games = len(list_scenarios(age_key))
-    kb.adjust(1, *([2] * (games // 2) + ([1] if games % 2 else [])), 1, 1, 1, 1)
+    kb.button(text="🎲 Игры", callback_data="menu:games")
+    kb.button(text="👪 Родителям", callback_data="menu:parents")
+    kb.adjust(1, 2, 1)
     return kb.as_markup()
+
+
+def games_keyboard(age_key: str) -> InlineKeyboardMarkup:
+    """Дополнительные игры: фраза дня, свободные разговоры, повторение слов."""
+    kb = InlineKeyboardBuilder()
+    kb.button(text="🌟 Фраза дня", callback_data="menu:daily")
+    for sc in list_scenarios(age_key):
+        kb.button(text=sc["title"], callback_data=f"sc:{sc['id']}")
+    kb.button(text="📚 Повторить слова", callback_data="menu:words")
+    kb.button(text="⬅️ Назад", callback_data="menu:home")
+    games = len(list_scenarios(age_key))
+    kb.adjust(1, *([2] * (games // 2) + ([1] if games % 2 else [])), 1, 1)
+    return kb.as_markup()
+
+
+def parents_keyboard() -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    kb.button(text="📊 Отчёт за неделю", callback_data="menu:report")
+    kb.button(text="🔒 Что хранит бот", callback_data="menu:privacy")
+    kb.button(text="🗑 Удалить данные", callback_data="menu:delete")
+    kb.button(text="⬅️ Назад", callback_data="menu:home")
+    kb.adjust(1)
+    return kb.as_markup()
+
+
+def mission_keyboard(scenario_id: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✅ Я сделал(а)!", callback_data=f"mission:done:{scenario_id}")],
+        [InlineKeyboardButton(text="⏭ Потом", callback_data="mission:later")],
+    ])
 
 
 def lesson_keyboard() -> InlineKeyboardMarkup:
@@ -132,7 +160,7 @@ async def cmd_menu(message: types.Message):
     if not kid or not kid["age_group"]:
         return await cmd_start(message)
     STATE.pop(message.from_user.id, None)
-    await message.answer("Выбери игру 👇", reply_markup=games_keyboard(kid["age_group"]))
+    await message.answer("Что делаем? 👇", reply_markup=main_keyboard())
 
 
 @dp.message(Command("age"))
@@ -168,12 +196,15 @@ async def cmd_skills(message: types.Message):
     kid = storage.get_kid(message.from_user.id)
     if not kid or not kid["age_group"]:
         return await cmd_start(message)
-    await message.answer(skills_text(message.from_user.id, kid["age_group"]),
-                         reply_markup=games_keyboard(kid["age_group"]))
+    await message.answer(skills_text(message.from_user.id, kid["age_group"]), reply_markup=main_keyboard())
 
 
 @dp.message(Command("delete_me"))
 async def cmd_delete_me(message: types.Message):
+    await ask_delete(message)
+
+
+async def ask_delete(message: types.Message):
     kb = InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text="Да, удалить всё", callback_data="del:yes"),
         InlineKeyboardButton(text="Нет", callback_data="del:no"),
@@ -189,8 +220,8 @@ async def on_age(q: types.CallbackQuery):
     if key not in AGE_GROUPS:
         return await q.answer()
     storage.set_age_group(q.from_user.id, key)
-    await q.message.edit_text(f"Отлично! Группа: {get_group(key).title}\n\nВыбери игру 👇",
-                              reply_markup=games_keyboard(key))
+    await q.message.edit_text(f"Отлично! Группа: {get_group(key).title}\n\nЖми «Заниматься» 👇",
+                              reply_markup=main_keyboard())
     await q.answer()
 
 
@@ -200,7 +231,7 @@ async def on_tool(q: types.CallbackQuery):
     st = STATE.get(uid)
     kid = storage.get_kid(uid)
     if not st or not st.get("last") or not kid:
-        return await q.answer("Выбери игру в /menu 🙂", show_alert=True)
+        return await q.answer("Нажми /menu 🙂", show_alert=True)
     await q.answer()
     slow = is_slow(kid["age_group"])
     last = st["last"]["en"]
@@ -256,18 +287,42 @@ async def on_menu(q: types.CallbackQuery):
                          slow=is_slow(age_key), markup=lesson_keyboard())
     elif value == "stop":
         await finish(q.message, uid, age_key, completed=False)
-    elif value == "stars":
-        await q.message.edit_text(f"⭐ Звёзд: {kid['stars']}\n🔥 Дней подряд: {kid['streak']}",
-                                  reply_markup=games_keyboard(age_key))
+    elif value == "home":
+        await q.message.edit_text("Что делаем? 👇", reply_markup=main_keyboard())
+    elif value == "go":
+        await start_path(q.message, uid)
+    elif value == "games":
+        await q.message.edit_text("🎲 Выбери игру 👇", reply_markup=games_keyboard(age_key))
+    elif value == "parents":
+        await q.message.edit_text("👪 Для родителей", reply_markup=parents_keyboard())
     elif value == "report":
-        await q.message.edit_text(format_report(storage.weekly_report(uid, today())),
-                                  reply_markup=games_keyboard(age_key))
+        await q.message.edit_text(format_report(storage.weekly_report(uid, today())), reply_markup=parents_keyboard())
+    elif value == "privacy":
+        await q.message.edit_text(PRIVACY, reply_markup=parents_keyboard())
+    elif value == "delete":
+        await ask_delete(q.message)
     elif value == "words":
         await start_review(q.message, uid)
     elif value == "daily":
         await start_daily(q.message, uid)
     elif value == "skills":
-        await q.message.edit_text(skills_text(uid, age_key), reply_markup=games_keyboard(age_key))
+        await q.message.edit_text(skills_text(uid, age_key), reply_markup=main_keyboard())
+
+
+@dp.callback_query(F.data.startswith("mission:"))
+async def on_mission(q: types.CallbackQuery):
+    uid = q.from_user.id
+    await q.answer()
+    parts = q.data.split(":")
+    if parts[1] == "done" and len(parts) == 3 and storage.get_kid(uid):
+        if storage.mark_mission(uid, parts[2], today()):
+            storage.add_stars(uid, 3, today())
+            text = "🌟 Ты молодец! Говорить по-английски в жизни — самое главное. +3 ⭐"
+        else:
+            text = "🌟 Отлично! Эта миссия уже была засчитана раньше 🙂"
+    else:
+        text = "Хорошо, попробуй позже 😉 Английский лучше всего запоминается, когда его используешь!"
+    await q.message.edit_text(text, reply_markup=main_keyboard())
 
 
 # ---------------------------------------------------------------- повторение слов
@@ -276,11 +331,11 @@ def skills_text(uid: int, age_key: str) -> str:
     done = set(storage.completed_scenarios(uid))
     can_dos = [sc["can_do"] for sc in list_scenarios(age_key) if sc["id"] in done and sc.get("can_do")]
     total, learned = storage.word_counts(uid)
-    return format_skills(can_dos, total, learned)
+    return format_skills(can_dos, total, learned, storage.missions_count(uid))
 
 
 async def start_review(message: types.Message, uid: int, after: str | None = None):
-    """Повторение слов. after='phrase': это разминка «Занятия дня», потом идёт фраза дня."""
+    """Повторение слов. after='phrase': разминка «Фразы дня»; after='lesson': разминка перед новым уроком."""
     kid = storage.get_kid(uid)
     if not kid or not kid["age_group"]:
         return await message.answer("Сначала выбери возраст 👇", reply_markup=age_keyboard())
@@ -288,8 +343,10 @@ async def start_review(message: types.Message, uid: int, after: str | None = Non
     if not words:
         if after == "phrase":
             return await start_phrase(message, uid)
-        return await message.answer("Сегодня повторять нечего 🎉 Сыграй в игру и появятся новые слова!",
-                                    reply_markup=games_keyboard(kid["age_group"]))
+        if after == "lesson":
+            return await start_module(message, uid)
+        return await message.answer("Сегодня повторять нечего 🎉 Пройди урок, и появятся новые слова!",
+                                    reply_markup=main_keyboard())
     STATE[uid] = {"mode": "review", "queue": [w["word"] for w in words], "right": 0, "after": after,
                   "tr": {w["word"]: w["translation"] or "" for w in words}, "age": kid["age_group"]}
     await ask_next_word(message, uid)
@@ -306,7 +363,7 @@ async def ask_next_word(message: types.Message, uid: int):
 async def review_answer(message: types.Message, uid: int, heard: str):
     st = STATE[uid]
     word = st["queue"].pop(0)
-    ok = same_word(word, heard)
+    ok = same_word(word, heard) or phrase_match(word, heard)
     storage.review_word(uid, word, ok, today())
     if ok:
         st["right"] += 1
@@ -315,15 +372,84 @@ async def review_answer(message: types.Message, uid: int, heard: str):
         await message.answer(f"Почти! Правильно: <b>{safe(word)}</b>. Повторим ещё 😉")
     if st["queue"]:
         return await ask_next_word(message, uid)
-    kid = storage.get_kid(uid)
     if st["right"]:
         storage.add_stars(uid, st["right"] * 2, today())
     if st.get("after") == "phrase":
         await message.answer(f"Слова повторили! +{st['right'] * 2} ⭐")
         return await start_phrase(message, uid)
+    if st.get("after") == "lesson":
+        await message.answer(f"Разминка готова! +{st['right'] * 2} ⭐ Теперь новый урок 🚀")
+        return await start_module(message, uid)
     STATE.pop(uid, None)
-    await message.answer(f"🏁 Готово! Верно: {st['right']}. +{st['right'] * 2} ⭐",
-                         reply_markup=games_keyboard(kid["age_group"]))
+    await message.answer(f"🏁 Готово! Верно: {st['right']}. +{st['right'] * 2} ⭐", reply_markup=main_keyboard())
+
+
+# ---------------------------------------------------------------- урок по ступеням
+
+async def start_path(message: types.Message, uid: int):
+    """«Заниматься»: разминка, новый урок, разговор, миссия. Тему выбирает бот по порядку."""
+    kid = storage.get_kid(uid)
+    if not kid or not kid["age_group"]:
+        return await message.answer("Сначала выбери возраст 👇", reply_markup=age_keyboard())
+    await message.answer("▶️ Начинаем! Сначала разминка: повторим старое 💪")
+    await start_review(message, uid, after="lesson")
+
+
+async def start_module(message: types.Message, uid: int):
+    kid = storage.get_kid(uid)
+    age_key = kid["age_group"]
+    module = next_module(age_key, storage.completed_scenarios(uid))
+    scenario = get_scenario(age_key, module) if module else None
+    if not scenario:
+        STATE.pop(uid, None)
+        return await message.answer("🏆 Ты прошёл(а) все уроки! Играй в «🎲 Игры», чтобы повторять и не забывать.",
+                                    reply_markup=main_keyboard())
+    STATE[uid] = {"mode": "learn", "scenario_id": scenario["id"], "items": list(scenario["learn"]),
+                  "idx": 0, "tries": 0}
+    await message.answer(f"📖 <b>Новый урок: {safe(scenario['title'])}</b>\n\n"
+                         f"Выучим {len(scenario['learn'])} фразы, которые пригодятся в жизни. "
+                         "Слушай и повторяй голосом 🎤")
+    await ask_learn_item(message, uid)
+
+
+async def ask_learn_item(message: types.Message, uid: int, retry: bool = False):
+    st = STATE[uid]
+    en, ru = st["items"][st["idx"]]
+    head = "Почти! Послушай ещё раз 🎤" if retry else f"📖 Фраза {st['idx'] + 1} из {len(st['items'])}. Повтори голосом 🎤"
+    age_key = storage.get_kid(uid)["age_group"]
+    await send_voice(message, en, caption=f"{head}\n\n{caption(en, ru)}", slow=retry or is_slow(age_key),
+                     markup=stop_keyboard())
+
+
+async def learn_answer(message: types.Message, uid: int, heard: str):
+    st = STATE[uid]
+    en, _ = st["items"][st["idx"]]
+    if phrase_match(en, heard) or same_word(en, heard):
+        storage.add_stars(uid, 1, today())
+        await message.answer("✅ Отлично!")
+    else:
+        st["tries"] += 1
+        if st["tries"] < 2:
+            return await ask_learn_item(message, uid, retry=True)
+        await message.answer(f"Ничего! Правильно так: <b>{safe(en)}</b>. Пойдём дальше 🙂")
+    st["idx"] += 1
+    st["tries"] = 0
+    if st["idx"] < len(st["items"]):
+        return await ask_learn_item(message, uid)
+    await start_dialog(message, uid, st["scenario_id"])
+
+
+async def start_dialog(message: types.Message, uid: int, scenario_id: str):
+    """Разговор с мисс Лили, где нужно использовать выученное."""
+    age_key = storage.get_kid(uid)["age_group"]
+    scenario = get_scenario(age_key, scenario_id)
+    STATE[uid] = {"mode": "lesson", "scenario_id": scenario_id,
+                  "last": {"en": scenario["opening"], "ru": scenario["opening_ru"]},
+                  "history": [{"role": "assistant", "content": scenario["opening"]}]}
+    await message.answer("🎉 Фразы выучили! Теперь поговорим: используй их в разговоре. "
+                         "Можно и по-русски, я подскажу, как это по-английски.")
+    await send_voice(message, scenario["opening"], caption=caption(scenario["opening"], scenario["opening_ru"]),
+                     slow=is_slow(age_key), markup=lesson_keyboard())
 
 
 # ---------------------------------------------------------------- занятие дня
@@ -333,7 +459,7 @@ async def start_daily(message: types.Message, uid: int):
     kid = storage.get_kid(uid)
     if not kid or not kid["age_group"]:
         return await message.answer("Сначала выбери возраст 👇", reply_markup=age_keyboard())
-    await message.answer("🌟 <b>Занятие дня</b>: слова, фраза и игра, всего 5 минут!")
+    await message.answer("🌟 <b>Фраза дня</b>: немного слов и одна полезная фраза!")
     await start_review(message, uid, after="phrase")
 
 
@@ -349,21 +475,18 @@ async def start_phrase(message: types.Message, uid: int):
 async def phrase_answer(message: types.Message, uid: int, heard: str):
     st = STATE[uid]
     en, ru = st["phrase"]
-    kid = storage.get_kid(uid)
-    age_key = kid["age_group"]
     if phrase_match(en, heard):
         bonus = 3 if storage.claim_daily(uid, today()) else 0
         if bonus:
             storage.add_stars(uid, bonus, today())
         STATE.pop(uid, None)
         await message.answer("✅ Отлично, у тебя получилось!" + (f" +{bonus} ⭐" if bonus else ""))
-        return await message.answer("Занятие дня готово 🎉 Теперь можно выбрать игру 👇",
-                                    reply_markup=games_keyboard(age_key))
+        return await message.answer("Фраза дня готова 🎉", reply_markup=main_keyboard())
     st["tries"] += 1
     if st["tries"] >= 2:
         STATE.pop(uid, None)
         return await message.answer(f"Ничего, повторим завтра! Правильно так: <b>{safe(en)}</b> 🙂\n"
-                                    "Выбери игру 👇", reply_markup=games_keyboard(age_key))
+                                    "Нажми /menu 👇", reply_markup=main_keyboard())
     await send_voice(message, en, caption=f"Почти! Послушай ещё раз и повтори 🎤\n\n{caption(en, ru)}",
                      slow=True, markup=stop_keyboard())
 
@@ -442,6 +565,8 @@ async def handle_input(message: types.Message, text: str):
         return await review_answer(message, uid, text)
     if st["mode"] == "phrase":
         return await phrase_answer(message, uid, text)
+    if st["mode"] == "learn":
+        return await learn_answer(message, uid, text)
 
     age_key = kid["age_group"]
     if not storage.use_turn(uid, DAILY_LIMIT, today()):
@@ -499,20 +624,32 @@ async def handle_input(message: types.Message, text: str):
 async def finish(message: types.Message, uid: int, age_key: str, completed: bool):
     st = STATE.pop(uid, None) or {}
     scenario = get_scenario(age_key, st.get("scenario_id", "")) if st.get("mode") == "lesson" else None
-    if scenario:
-        storage.log_session(uid, scenario["id"], completed, today())
-        if completed:
-            try:
-                tr = await ai.translate_words(scenario["words"])
-            except Exception:
-                log.warning("Перевод слов не удался", exc_info=True)
-                tr = {}
-            storage.add_words(uid, [(w, tr.get(w.lower())) for w in scenario["words"]], today())
-            storage.add_stars(uid, 5, today())
-            words = "\n".join(f"• {safe(w)}" + (f" — {safe(tr[w.lower()])}" if w.lower() in tr else "")
-                              for w in scenario["words"])
-            await message.answer(f"🏆 Ура! Задание выполнено! +5 ⭐\n\n📚 Новые слова:\n{words}")
-    await message.answer("Выбери следующую игру 👇", reply_markup=games_keyboard(age_key))
+    if not scenario:
+        return await message.answer("Что делаем дальше? 👇", reply_markup=main_keyboard())
+    storage.log_session(uid, scenario["id"], completed, today())
+    if not completed:
+        return await message.answer("Хорошо, закончили. Что делаем дальше? 👇", reply_markup=main_keyboard())
+    if scenario.get("learn"):
+        pairs = list(scenario["learn"])
+    else:
+        try:
+            tr = await ai.translate_words(scenario["words"])
+        except Exception:
+            log.warning("Перевод слов не удался", exc_info=True)
+            tr = {}
+        pairs = [(w, tr.get(w.lower())) for w in scenario["words"]]
+    storage.add_words(uid, pairs, today())
+    storage.add_stars(uid, 5, today())
+    words = "\n".join(f"• {safe(en)}" + (f" — {safe(ru)}" if ru else "") for en, ru in pairs)
+    await message.answer(f"🏆 Ура! Урок пройден! +5 ⭐\n\n📚 Теперь это твои слова и фразы:\n{words}")
+    skill = scenario.get("can_do")
+    if skill:
+        await message.answer(f"🏅 Новое умение: <b>{safe(skill[:1].upper() + skill[1:])}</b>")
+    if scenario.get("mission"):
+        await message.answer(f"🌍 <b>Миссия в жизни</b>\n\n{safe(scenario['mission'])}\n\n"
+                             "Сделай это сегодня и нажми кнопку 👇", reply_markup=mission_keyboard(scenario["id"]))
+    else:
+        await message.answer("Что делаем дальше? 👇", reply_markup=main_keyboard())
 
 
 # ---------------------------------------------------------------- запуск

@@ -56,6 +56,13 @@ def init_db():
                 completed BOOLEAN NOT NULL DEFAULT FALSE,
                 day DATE NOT NULL
             )""")
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS kid_missions (
+                user_id BIGINT NOT NULL REFERENCES kids(user_id) ON DELETE CASCADE,
+                scenario_id TEXT NOT NULL,
+                day DATE NOT NULL,
+                PRIMARY KEY (user_id, scenario_id)
+            )""")
 
 
 def set_age_group(user_id: int, age_group: str):
@@ -157,7 +164,9 @@ def weekly_report(user_id: int, today: date | None = None) -> dict:
                          FROM kid_words WHERE user_id = %s""",
                       (since, srs.MAX_BOX, user_id)).fetchone()
         k = c.execute("SELECT stars, streak FROM kids WHERE user_id = %s", (user_id,)).fetchone()
-    return {**s, **w, **(k or {"stars": 0, "streak": 0})}
+        m = c.execute("SELECT count(*) AS missions FROM kid_missions WHERE user_id = %s AND day >= %s",
+                      (user_id, since)).fetchone()
+    return {**s, **w, **m, **(k or {"stars": 0, "streak": 0})}
 
 
 def claim_daily(user_id: int, today: date | None = None) -> bool:
@@ -176,6 +185,20 @@ def completed_scenarios(user_id: int) -> list[str]:
         rows = c.execute("SELECT DISTINCT scenario_id FROM kid_sessions WHERE user_id = %s AND completed",
                          (user_id,)).fetchall()
     return [r["scenario_id"] for r in rows]
+
+
+def mark_mission(user_id: int, scenario_id: str, today: date | None = None) -> bool:
+    """Отмечает «миссию в жизни» выполненной. True, если отметили впервые (награда один раз)."""
+    with connect() as c:
+        row = c.execute("""INSERT INTO kid_missions (user_id, scenario_id, day) VALUES (%s, %s, %s)
+                           ON CONFLICT DO NOTHING RETURNING 1 AS ok""",
+                        (user_id, scenario_id, today or date.today())).fetchone()
+        return row is not None
+
+
+def missions_count(user_id: int) -> int:
+    with connect() as c:
+        return c.execute("SELECT count(*) AS n FROM kid_missions WHERE user_id = %s", (user_id,)).fetchone()["n"]
 
 
 def word_counts(user_id: int) -> tuple[int, int]:
