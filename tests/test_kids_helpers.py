@@ -23,3 +23,22 @@ def test_report_has_numbers():
     r = {"days": 3, "done": 2, "sessions": 4, "new_words": 5, "learned": 1, "streak": 3, "stars": 20}
     text = helpers.format_report(r)
     assert "3 из 7" in text and "20" in text
+
+
+def test_is_russian():
+    assert helpers.is_russian("Я хочу собаку")
+    assert not helpers.is_russian("I want a dog")
+    assert not helpers.is_russian("123 !!!")
+    assert not helpers.is_russian("cat, кот")  # поровну: считаем английским
+
+
+def test_split_reply():
+    assert helpers.split_reply("Hi! ||| Привет!") == ("Hi!", "Привет!")
+    assert helpers.split_reply("Great! [GOAL_DONE] ||| Отлично!") == ("Great!", "Отлично!")
+    assert helpers.split_reply("Only English") == ("Only English", "")
+
+
+def test_caption_escapes_and_shows_translation():
+    text = helpers.caption("a <b>", "перевод")
+    assert "&lt;b&gt;" in text and "🇷🇺 перевод" in text
+    assert "🇷🇺" not in helpers.caption("Hi")

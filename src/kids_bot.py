@@ -21,7 +21,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from kids import ai, safety, storage
 from kids.age_groups import AGE_GROUPS, get_group
-from kids.helpers import format_report, safe, same_word, speakable
+from kids.helpers import caption, format_report, is_russian, safe, same_word, speakable, split_reply
 from kids.prompts import build_system_prompt
 from kids.scenarios import get_scenario, list_scenarios
 
@@ -45,7 +45,7 @@ STATE: dict[int, dict] = {}
 _global = {"day": None, "count": 0}
 
 WELCOME = (
-    "Привет! 👋 Это <b>VibeTalk Kids</b>: здесь дети учат английский, играя и болтая с роботом Вибби 🤖\n\n"
+    "Привет! 👋 Это <b>VibeTalk Kids</b>: здесь дети учат английский, играя и болтая с мисс Лили, своей учительницей английского 👩‍🏫\n\n"
     "👨‍👩‍👧 <b>Родителям:</b> бот не спрашивает и не хранит имя, фамилию, школу и адрес. "
     "Хранится только возрастная группа и прогресс. Всё можно удалить командой /delete_me. "
     "Малышам 4–6 лет лучше заниматься вместе со взрослым.\n\n"
@@ -55,7 +55,7 @@ PRIVACY = (
     "🔒 <b>Что хранит бот</b>\n"
     "• Номер Telegram, возрастную группу, звёзды, дни подряд, изученные слова.\n"
     "• Не хранит имя, фамилию, школу, адрес, фото и текст переписки.\n"
-    "• Реплики ребёнка отправляются в ИИ (Google Gemini), чтобы робот мог ответить.\n"
+    "• Реплики ребёнка отправляются в ИИ (Google Gemini), чтобы получить ответ.\n"
     "• Удалить всё: /delete_me"
 )
 
@@ -96,10 +96,9 @@ def games_keyboard(age_key: str) -> InlineKeyboardMarkup:
 
 
 def lesson_keyboard() -> InlineKeyboardMarkup:
-    """Кнопки под сообщением робота: послушать, перевод и подсказка, закончить."""
+    """Кнопки под сообщением мисс Лили."""
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🔊 Послушать", callback_data="tool:hear"),
-         InlineKeyboardButton(text="💡 Перевод и подсказка", callback_data="tool:hint")],
+        [InlineKeyboardButton(text="💡 Что сказать?", callback_data="tool:hint")],
         [InlineKeyboardButton(text="🏁 Закончить", callback_data="menu:stop")],
     ])
 
@@ -178,24 +177,24 @@ async def on_tool(q: types.CallbackQuery):
     if not st or not st.get("last") or not kid:
         return await q.answer("Выбери игру в /menu 🙂", show_alert=True)
     await q.answer()
-    last = st["last"]
-    if q.data == "tool:hear":
-        return await send_voice(q.message, last)
+    slow = is_slow(kid["age_group"])
+    last = st["last"]["en"]
+    if q.data == "tool:hear":  # кнопка из старых сообщений
+        return await send_voice(q.message, last, slow=slow)
     if "hint" not in st:
         if not global_turn_ok():
-            return await q.message.answer("Я сегодня очень устал 😴 Приходи завтра!")
+            return await q.message.answer("Я сегодня очень устала 😴 Приходи завтра!")
         try:
-            data = await ai.explain(last, get_group(kid["age_group"]).title)
+            st["hint"] = await ai.explain(last, get_group(kid["age_group"]).title)
         except Exception:
             log.warning("Подсказка не удалась", exc_info=True)
             return await q.message.answer("Не получилось, попробуй ещё раз 🙏")
-        st["hint"] = data
-    data = st["hint"]
-    lines = [f"🇷🇺 {safe(data['ru'])}"] if data["ru"] else []
-    say = [safety.check_bot_reply(x) for x in data["say"]]
-    if say:
-        lines.append("\n💬 Можно ответить:\n" + "\n".join(f"• {safe(x)}" for x in say))
-    await q.message.answer("\n".join(lines) or "Подсказки пока нет 🙈")
+    say = [(safety.check_bot_reply(x["en"]), x["ru"]) for x in st["hint"]["say"]]
+    if not say:
+        return await q.message.answer("Подсказки пока нет 🙈 Скажи по-русски, что хочешь сказать, я помогу!")
+    text = "💡 <b>Можно ответить так</b> (повтори голосом 🎤):\n\n" + "\n\n".join(
+        f"🇬🇧 {safe(en)}\n🇷🇺 {safe(ru)}" for en, ru in say)
+    await send_voice(q.message, ". ".join(en for en, _ in say), caption=text, slow=True)
 
 
 @dp.callback_query(F.data.startswith("del:"))
@@ -223,11 +222,13 @@ async def on_menu(q: types.CallbackQuery):
         scenario = get_scenario(age_key, value)
         if not scenario:
             return
-        STATE[uid] = {"mode": "lesson", "scenario_id": scenario["id"], "last": scenario["opening"],
+        STATE[uid] = {"mode": "lesson", "scenario_id": scenario["id"],
+                      "last": {"en": scenario["opening"], "ru": scenario["opening_ru"]},
                       "history": [{"role": "assistant", "content": scenario["opening"]}]}
-        hint = "\n\n🎤 Можно ответить голосом!" if get_group(age_key).voice_first else ""
-        await q.message.edit_text(f"{scenario['title']}\n\n🤖 {safe(scenario['opening'])}{hint}",
-                                  reply_markup=lesson_keyboard())
+        await q.message.edit_text(f"{scenario['title']}\n\nНачинаем! 🎉 Отвечай голосом 🎤. "
+                                  "Можно и по-русски: скажи, что хочешь сказать, я подскажу, как это по-английски.")
+        await send_voice(q.message, scenario["opening"], caption=caption(scenario["opening"], scenario["opening_ru"]),
+                         slow=is_slow(age_key), markup=lesson_keyboard())
     elif value == "stop":
         await finish(q.message, uid, age_key, completed=False)
     elif value == "stars":
@@ -250,16 +251,17 @@ async def start_review(message: types.Message, uid: int):
     if not words:
         return await message.answer("Сегодня повторять нечего 🎉 Сыграй в игру и появятся новые слова!",
                                     reply_markup=games_keyboard(kid["age_group"]))
-    STATE[uid] = {"mode": "review", "queue": [w["word"] for w in words], "right": 0}
+    STATE[uid] = {"mode": "review", "queue": [w["word"] for w in words], "right": 0,
+                  "tr": {w["word"]: w["translation"] or "" for w in words}, "age": kid["age_group"]}
     await ask_next_word(message, uid)
 
 
 async def ask_next_word(message: types.Message, uid: int):
     st = STATE[uid]
     word = st["queue"][0]
-    await message.answer(f"Повтори за мной: <b>{safe(word)}</b> 🔊\nСкажи голосом или напиши.",
-                         reply_markup=stop_keyboard())
-    await send_voice(message, word)
+    ru = st["tr"].get(word, "")
+    text = f"🔁 Повтори за мной (голосом 🎤):\n\n{caption(word, ru)}"
+    await send_voice(message, word, caption=text, slow=True, markup=stop_keyboard())
 
 
 async def review_answer(message: types.Message, uid: int, heard: str):
@@ -284,17 +286,29 @@ async def review_answer(message: types.Message, uid: int, heard: str):
 
 # ---------------------------------------------------------------- диалог
 
-async def send_voice(message: types.Message, text: str):
-    """Озвучка английской фразы. Если не вышло, просто продолжаем без неё."""
+def is_slow(age_key: str | None) -> bool:
+    """Малышам и младшим школьникам говорим медленнее."""
+    return age_key in ("4_6", "7_9")
+
+
+async def send_voice(message: types.Message, text: str, caption: str = "", slow: bool = True,
+                     markup: InlineKeyboardMarkup | None = None):
+    """Голосовое с подписью. Если озвучка не вышла, шлём подпись обычным текстом (кнопки сохраняются)."""
     clean = speakable(text)
-    if not clean:
-        return
-    path = os.path.join(tempfile.gettempdir(), f"kids_{message.chat.id}_{int(time.time())}.mp3")
+    path = os.path.join(tempfile.gettempdir(), f"kids_{message.chat.id}_{int(time.time() * 1000)}.mp3")
     try:
-        await ai.speak(clean, path)
-        await message.answer_voice(FSInputFile(path))
+        if not clean:
+            raise ValueError("нечего озвучивать")
+        await ai.speak(clean, path, slow=slow)
+        if len(caption) > 1000:  # лимит Telegram на подпись
+            await message.answer_voice(FSInputFile(path))
+            await message.answer(caption, reply_markup=markup)
+        else:
+            await message.answer_voice(FSInputFile(path), caption=caption or None, reply_markup=markup)
     except Exception:
         log.warning("Озвучка не удалась", exc_info=True)
+        if caption:
+            await message.answer(caption, reply_markup=markup)
     finally:
         if os.path.exists(path):
             os.remove(path)
@@ -313,7 +327,7 @@ async def on_voice(message: types.Message):
         if os.path.exists(path):
             os.remove(path)
     if not text:
-        return await message.answer("🙉 Не расслышал. Попробуй ещё раз или напиши текстом!")
+        return await message.answer("🙉 Не расслышала. Попробуй ещё раз!")
     await message.answer(f"🎤 Ты сказал(а): <i>{safe(text)}</i>")
     await handle_input(message, text)
 
@@ -346,33 +360,49 @@ async def handle_input(message: types.Message, text: str):
     age_key = kid["age_group"]
     if not storage.use_turn(uid, DAILY_LIMIT, today()):
         STATE.pop(uid, None)
-        return await message.answer("На сегодня хватит! 🌙 Ты молодец. Приходи завтра, я буду ждать 🤖")
+        return await message.answer("На сегодня хватит! 🌙 Ты молодец. Приходи завтра, я буду ждать 👩‍🏫")
     if not global_turn_ok():
-        return await message.answer("Я сегодня очень устал 😴 Приходи завтра!")
+        return await message.answer("Я сегодня очень устала 😴 Приходи завтра!")
 
     scenario = get_scenario(age_key, st["scenario_id"])
+    group = get_group(age_key)
+
+    if is_russian(text):  # ребёнок говорит по-русски: подсказываем, как это сказать по-английски
+        try:
+            en = safety.check_bot_reply(await ai.say_in_english(text[:300], st["last"]["en"], group.title))
+        except Exception:
+            log.exception("Ошибка ИИ (перевод фразы ребёнка)")
+            return await message.answer("👩‍🏫 Ой, я задумалась… Скажи ещё раз!")
+        if not en:
+            return await message.answer("Давай попробуем по-другому 🙂 Нажми «💡 Что сказать?»")
+        cap = f"🇷🇺 Ты хочешь сказать: «{safe(text[:200])}»\n\n🇬🇧 Скажи так: <b>{safe(en)}</b>\n\nПовтори голосом 🎤"
+        return await send_voice(message, en, caption=cap, slow=True, markup=lesson_keyboard())
+
     history = st["history"]
     history.append({"role": "user", "content": text[:500]})
     del history[:-MAX_HISTORY]
 
     await bot.send_chat_action(message.chat.id, "typing")
     try:
-        reply = await ai.ask_ai(build_system_prompt(age_key, scenario), history)
+        raw = await ai.ask_ai(build_system_prompt(age_key, scenario), history)
     except Exception:
         log.exception("Ошибка ИИ")
-        return await message.answer("🤖 Ой, я задумался… Напиши ещё раз!")
+        return await message.answer("👩‍🏫 Ой, я задумалась… Скажи ещё раз!")
 
-    goal_done = "[GOAL_DONE]" in reply
-    reply = safety.check_bot_reply(reply.replace("[GOAL_DONE]", "").strip())
-    history.append({"role": "assistant", "content": reply})
-    st["last"] = reply
+    goal_done = "[GOAL_DONE]" in raw
+    en, ru = split_reply(raw)
+    safe_en = safety.check_bot_reply(en)
+    if safe_en != en:  # фильтр сработал: перевод к подменённой фразе не годится
+        en, ru = safe_en, ""
+    elif ru and safety.check_bot_reply(ru) != ru:
+        ru = ""
+    history.append({"role": "assistant", "content": en})
+    st["last"] = {"en": en, "ru": ru}
     st.pop("hint", None)
 
-    group = get_group(age_key)
     stars = storage.add_stars(uid, group.stars_per_answer, today())
-    await message.answer(f"🤖 {safe(reply)}\n\n⭐ {stars}", reply_markup=lesson_keyboard())
-    if group.voice_first:
-        await send_voice(message, reply)
+    await send_voice(message, en, caption=f"{caption(en, ru)}\n\n⭐ {stars}", slow=is_slow(age_key),
+                     markup=lesson_keyboard())
     if goal_done:
         await finish(message, uid, age_key, completed=True)
 
@@ -383,9 +413,16 @@ async def finish(message: types.Message, uid: int, age_key: str, completed: bool
     if scenario:
         storage.log_session(uid, scenario["id"], completed, today())
         if completed:
-            storage.add_words(uid, [(w, None) for w in scenario["words"]], today())
+            try:
+                tr = await ai.translate_words(scenario["words"])
+            except Exception:
+                log.warning("Перевод слов не удался", exc_info=True)
+                tr = {}
+            storage.add_words(uid, [(w, tr.get(w.lower())) for w in scenario["words"]], today())
             storage.add_stars(uid, 5, today())
-            await message.answer(f"🏆 Ура! Задание выполнено! +5 ⭐\n📚 Новые слова: {', '.join(scenario['words'])}")
+            words = "\n".join(f"• {safe(w)}" + (f" — {safe(tr[w.lower()])}" if w.lower() in tr else "")
+                              for w in scenario["words"])
+            await message.answer(f"🏆 Ура! Задание выполнено! +5 ⭐\n\n📚 Новые слова:\n{words}")
     await message.answer("Выбери следующую игру 👇", reply_markup=games_keyboard(age_key))
 
 
