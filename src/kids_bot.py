@@ -35,6 +35,7 @@ TZ = ZoneInfo(os.getenv("REMINDER_TZ", "Europe/Minsk"))
 DAILY_LIMIT = int(os.getenv("KIDS_DAILY_LIMIT", "40"))            # реплик в день на ребёнка
 GLOBAL_DAILY_LIMIT = int(os.getenv("KIDS_GLOBAL_DAILY_LIMIT", "500"))  # реплик в сутки на всех
 MAX_HISTORY = 12
+MIN_GOAL_TURNS = 3  # задание не может закончиться раньше, чем ребёнок ответил хотя бы 3 раза
 ALIVE_FILE = os.path.join(LOG_DIR, ".alive")
 
 dp = Dispatcher()
@@ -45,16 +46,21 @@ STATE: dict[int, dict] = {}
 _global = {"day": None, "count": 0}
 
 WELCOME = (
-    "Привет! 👋 Это <b>VibeTalk Kids</b>: здесь дети учат английский, играя и болтая с мисс Лили, своей учительницей английского 👩‍🏫\n\n"
-    "👨‍👩‍👧 <b>Родителям:</b> бот не спрашивает и не хранит имя, фамилию, школу и адрес. "
-    "Хранится только возрастная группа и прогресс. Всё можно удалить командой /delete_me. "
+    "Привет! 👋 Я <b>мисс Лили</b>, твоя учительница английского 👩‍🏫\n\n"
+    "Мы будем слушать, играть и говорить по-английски, каждый день понемногу. "
+    "Отвечай мне голосом 🎤. Если не знаешь, как сказать, скажи по-русски, "
+    "и я подскажу, как это будет по-английски!\n\n"
+    "👨‍👩‍👧 <b>Родителям:</b> бот не спрашивает фамилию, адрес, школу и телефон и не хранит переписку. "
+    "В играх про знакомство можно назвать любое, даже придуманное имя. "
+    "Хранится только возрастная группа и прогресс (звёзды, слова). Всё удаляется командой /delete_me. "
     "Малышам 4–6 лет лучше заниматься вместе со взрослым.\n\n"
     "Сколько лет ученику?"
 )
 PRIVACY = (
     "🔒 <b>Что хранит бот</b>\n"
     "• Номер Telegram, возрастную группу, звёзды, дни подряд, изученные слова.\n"
-    "• Не хранит имя, фамилию, школу, адрес, фото и текст переписки.\n"
+    "• Не хранит текст переписки, голосовые, фото. Не спрашивает фамилию, адрес, школу, телефон.\n"
+    "• В играх про знакомство имя можно назвать придуманное.\n"
     "• Реплики ребёнка отправляются в ИИ (Google Gemini), чтобы получить ответ.\n"
     "• Удалить всё: /delete_me"
 )
@@ -92,7 +98,7 @@ def games_keyboard(age_key: str) -> InlineKeyboardMarkup:
     kb.button(text="⭐ Мои звёзды", callback_data="menu:stars")
     kb.button(text="👪 Отчёт родителю", callback_data="menu:report")
     games = len(list_scenarios(age_key))
-    kb.adjust(*([2] * ((games + 1) // 2)), 1, 1, 1)
+    kb.adjust(*([2] * (games // 2) + ([1] if games % 2 else [])), 1, 1, 1)
     return kb.as_markup()
 
 
@@ -390,7 +396,8 @@ async def handle_input(message: types.Message, text: str):
         log.exception("Ошибка ИИ")
         return await message.answer("👩‍🏫 Ой, я задумалась… Скажи ещё раз!")
 
-    goal_done = "[GOAL_DONE]" in raw
+    user_turns = sum(1 for m in history if m["role"] == "user")
+    goal_done = "[GOAL_DONE]" in raw and user_turns >= MIN_GOAL_TURNS  # слишком ранний «конец» не засчитываем
     en, ru, tip = split_reply(raw)
     safe_en = safety.check_bot_reply(en)
     if safe_en != en:  # фильтр сработал: перевод к подменённой фразе не годится

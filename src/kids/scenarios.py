@@ -10,11 +10,16 @@
   opening     первая реплика Мисс Лили (по-английски)
   opening_ru  её перевод на русский (подпись под голосовым и для родителей)
   words       ключевые слова и фразы (попадают в словарик на повторение)
-Личные данные (имя, возраст, школа, адрес) в сценариях не спрашиваем.
+Фамилию, адрес, школу, телефон не спрашиваем никогда. Имя можно придумать.
 """
 
 SCENARIOS = {
     "4_6": [
+        {"id": "me", "title": "🙋 Меня зовут…",
+         "goal": "Say 'My name is ...' (any name, a pretend one is fine) and 'I'm ... years old' with a number.",
+         "opening": "Hello! I'm Miss Lily. 🌸 What's your name? Any name you like, even a pretend one! 🎭",
+         "opening_ru": "Привет! Я мисс Лили. Как тебя зовут? Можно любое имя, даже придуманное!",
+         "words": ["my name is", "I'm five", "years old", "nice to meet you"]},
         {"id": "greet", "title": "👋 Привет и пока",
          "goal": "Say hello, goodbye, please and thank you.",
          "opening": "Hello! 👋 Say: HELLO!",
@@ -57,6 +62,11 @@ SCENARIOS = {
          "words": ["hat", "shoes", "socks", "coat", "I have"]},
     ],
     "7_9": [
+        {"id": "me", "title": "🙋 Меня зовут…",
+         "goal": "Say 'My name is ...' (any name, a pretend one is fine), 'I'm ... years old', and ask 'And you?'.",
+         "opening": "Hi! I'm Miss Lily. 🌸 What's your name? You can use a pretend name!",
+         "opening_ru": "Привет! Я мисс Лили. Как тебя зовут? Можно назвать придуманное имя!",
+         "words": ["my name is", "I'm ... years old", "nice to meet you", "and you?"]},
         {"id": "hello", "title": "👋 Привет, как дела?",
          "goal": "Say hello, say how you feel today and ask 'How are you?' back.",
          "opening": "Hi! I'm Miss Lily 👋. How are you today?",
@@ -99,6 +109,11 @@ SCENARIOS = {
          "words": ["toy", "play", "game", "favourite", "Let's play!"]},
     ],
     "10_12": [
+        {"id": "me", "title": "🙋 Знакомство",
+         "goal": "Introduce yourself: name (a pretend one is fine), age, country, one hobby; ask 2 questions back.",
+         "opening": "Hi! I'm Miss Lily. 🌸 Let's introduce ourselves! What's your name? A pretend name is fine.",
+         "opening_ru": "Привет! Я мисс Лили. Давай познакомимся! Как тебя зовут? Можно придуманное имя.",
+         "words": ["my name is", "I'm from...", "I'm ... years old", "nice to meet you", "and you?"]},
         {"id": "school", "title": "🏫 Новый одноклассник",
          "goal": "Have a short chat: school subjects, what you like, ask 2 questions back.",
          "opening": "Hi! I'm Sam, I'm new here 😊. Do you like your school?",
@@ -142,9 +157,9 @@ SCENARIOS = {
     ],
     "13_16": [
         {"id": "intro", "title": "🌍 Знакомство в онлайн-лагере",
-         "goal": "Introduce your interests (no personal data), ask 2 questions back, keep small talk going.",
-         "opening": "Hey! Welcome to the international teen camp 🌍. What are you into?",
-         "opening_ru": "Привет! Добро пожаловать в международный лагерь для подростков. Чем ты увлекаешься?",
+         "goal": "Introduce yourself (any name you like, age, country) and your interests, ask 2 questions back.",
+         "opening": "Hey! Welcome to the international teen camp 🌍. What's your name (any name works!) and what are you into?",
+         "opening_ru": "Привет! Добро пожаловать в международный лагерь для подростков. Как тебя зовут (подойдёт любое имя) и чем ты увлекаешься?",
          "words": ["What are you into?", "I'm into...", "same here", "nice to meet you"]},
         {"id": "opinion", "title": "💬 Высказать мнение",
          "goal": "Give an opinion, agree or disagree politely and give one reason.",
