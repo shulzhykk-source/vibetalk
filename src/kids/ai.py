@@ -39,27 +39,39 @@ async def speak(text: str, filename: str, slow: bool = True) -> str:
                                           rate="-30%" if slow else "-10%")
 
 
-async def _json(system: str, text: str) -> dict:
-    return await ai_helper.ask_json(
-        [T.Content(role="user", parts=[T.Part.from_text(text=text)])], system, attempts=2)
+async def _text(system: str, text: str) -> str:
+    """Короткий текстовый ответ ИИ (как и ask_ai, без JSON: так надёжнее)."""
+    config = T.GenerateContentConfig(system_instruction=system, max_output_tokens=400)
+    response = await ai_helper._retry(lambda: ai_helper.client.aio.models.generate_content(
+        model=ai_helper.MODEL,
+        contents=[T.Content(role="user", parts=[T.Part.from_text(text=text)])],
+        config=config), attempts=2)
+    return (response.text or "").strip()
+
+
+def _pairs(raw: str) -> list[tuple[str, str]]:
+    """Строки вида 'english ||| русский' -> [(english, русский)]."""
+    out = []
+    for line in raw.splitlines():
+        if "|||" not in line:
+            continue
+        en, _, ru = line.partition("|||")
+        en = en.strip().lstrip("-•*0123456789.) ").strip()
+        if en:
+            out.append((en, ru.strip()))
+    return out
 
 
 async def explain(english: str, age_title: str) -> dict:
     """Что можно ответить: 2 коротких английских фразы с переводом (кнопка «Что сказать?»)."""
     system = (
         "You help a child (native language: Russian) who learns English. "
-        f"Child's age group: {age_title}. Given the teacher's English message, return ONLY JSON: "
-        '{"say": [{"en": "very short simple English answer", "ru": "its Russian translation"}, '
-        '{"en": "another short answer", "ru": "its Russian translation"}]}. '
-        "Answers must fit the message, be polite, and contain no personal data or links."
+        f"Child's age group: {age_title}. Given the teacher's English message, suggest 2 very short, "
+        "simple, polite English answers the child can say. Reply with exactly 2 lines, "
+        "each in the format: ENGLISH ||| RUSSIAN TRANSLATION. No numbering, no other text, "
+        "no personal data, no links."
     )
-    res = await _json(system, english)
-    say = []
-    for x in (res.get("say") or [])[:2]:
-        en, ru = str(x.get("en", "")).strip(), str(x.get("ru", "")).strip()
-        if en:
-            say.append({"en": en, "ru": ru})
-    return {"say": say}
+    return {"say": [{"en": en, "ru": ru} for en, ru in _pairs(await _text(system, english))[:2]]}
 
 
 async def say_in_english(russian: str, last_en: str, age_title: str) -> str:
@@ -67,23 +79,17 @@ async def say_in_english(russian: str, last_en: str, age_title: str) -> str:
     system = (
         "A Russian-speaking child wants to say something in English during a lesson. "
         f"Child's age group: {age_title}. The teacher just said: \"{last_en}\". "
-        'Return ONLY JSON: {"en": "the simplest natural English phrase the child can say, '
-        'as short as possible"}. No personal data, no links.'
+        "Reply with ONLY the simplest natural English phrase the child can say, as short as possible, "
+        "on one line. No quotes, no explanations, no personal data, no links."
     )
-    res = await _json(system, russian)
-    return str(res.get("en", "")).strip()
+    lines = (await _text(system, russian)).splitlines()
+    return lines[0].strip().strip('"«»') if lines else ""
 
 
 async def translate_words(words: list[str]) -> dict[str, str]:
     """Перевод слов на русский: {'cat': 'кошка'}. Если не вышло, пустой словарь."""
     system = (
-        "Translate each English word or phrase to Russian for a child. Return ONLY JSON: "
-        '{"items": [{"en": "cat", "ru": "кошка"}]}.'
+        "Translate each English word or phrase (one per line) to Russian for a child. "
+        "Reply with one line per input, format: ENGLISH ||| RUSSIAN. No other text."
     )
-    res = await _json(system, "\n".join(words))
-    out = {}
-    for x in res.get("items") or []:
-        en, ru = str(x.get("en", "")).strip().lower(), str(x.get("ru", "")).strip()
-        if en and ru:
-            out[en] = ru
-    return out
+    return {en.lower(): ru for en, ru in _pairs(await _text(system, "\n".join(words))) if ru}

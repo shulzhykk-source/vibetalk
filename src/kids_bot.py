@@ -91,7 +91,8 @@ def games_keyboard(age_key: str) -> InlineKeyboardMarkup:
     kb.button(text="📚 Повторить слова", callback_data="menu:words")
     kb.button(text="⭐ Мои звёзды", callback_data="menu:stars")
     kb.button(text="👪 Отчёт родителю", callback_data="menu:report")
-    kb.adjust(1)
+    games = len(list_scenarios(age_key))
+    kb.adjust(*([2] * ((games + 1) // 2)), 1, 1, 1)
     return kb.as_markup()
 
 
@@ -390,18 +391,20 @@ async def handle_input(message: types.Message, text: str):
         return await message.answer("👩‍🏫 Ой, я задумалась… Скажи ещё раз!")
 
     goal_done = "[GOAL_DONE]" in raw
-    en, ru = split_reply(raw)
+    en, ru, tip = split_reply(raw)
     safe_en = safety.check_bot_reply(en)
     if safe_en != en:  # фильтр сработал: перевод к подменённой фразе не годится
-        en, ru = safe_en, ""
-    elif ru and safety.check_bot_reply(ru) != ru:
+        en, ru, tip = safe_en, "", ""
+    if ru and safety.check_bot_reply(ru) != ru:
         ru = ""
+    if tip and safety.check_bot_reply(tip) != tip:
+        tip = ""
     history.append({"role": "assistant", "content": en})
     st["last"] = {"en": en, "ru": ru}
     st.pop("hint", None)
 
     stars = storage.add_stars(uid, group.stars_per_answer, today())
-    await send_voice(message, en, caption=f"{caption(en, ru)}\n\n⭐ {stars}", slow=is_slow(age_key),
+    await send_voice(message, en, caption=f"{caption(en, ru, tip)}\n\n⭐ {stars}", slow=is_slow(age_key),
                      markup=lesson_keyboard())
     if goal_done:
         await finish(message, uid, age_key, completed=True)

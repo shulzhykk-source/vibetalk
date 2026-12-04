@@ -33,12 +33,14 @@ def test_is_russian():
 
 
 def test_split_reply():
-    assert helpers.split_reply("Hi! ||| Привет!") == ("Hi!", "Привет!")
-    assert helpers.split_reply("Great! [GOAL_DONE] ||| Отлично!") == ("Great!", "Отлично!")
-    assert helpers.split_reply("Only English") == ("Only English", "")
+    assert helpers.split_reply("Hi! ||| Привет!") == ("Hi!", "Привет!", "")
+    assert helpers.split_reply("Great! [GOAL_DONE] ||| Отлично!") == ("Great!", "Отлично!", "")
+    assert helpers.split_reply("Only English") == ("Only English", "", "")
+    assert helpers.split_reply("Hi ||| Привет ||| Лучше: Here it is") == ("Hi", "Привет", "Лучше: Here it is")
 
 
 def test_caption_escapes_and_shows_translation():
     text = helpers.caption("a <b>", "перевод")
     assert "&lt;b&gt;" in text and "🇷🇺 перевод" in text
     assert "🇷🇺" not in helpers.caption("Hi")
+    assert "✏️ совет" in helpers.caption("Hi", "Привет", "совет")
