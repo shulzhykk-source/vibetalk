@@ -245,6 +245,15 @@ for _key, _group in SCENARIOS.items():
         _s["can_do"] = CAN_DO.get(f"{_key}:{_s['id']}", "")
 
 
+from .curriculum import LESSONS  # noqa: E402  (данные программы обучения лежат отдельно)
+
+for _key, _group in SCENARIOS.items():
+    for _s in _group:
+        _lesson = LESSONS.get(f"{_key}:{_s['id']}", {})
+        _s["learn"] = _lesson.get("learn", [])
+        _s["mission"] = _lesson.get("mission", "")
+
+
 def list_scenarios(age_key: str) -> list[dict]:
     return SCENARIOS.get(age_key, [])
 

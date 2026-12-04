@@ -58,3 +58,13 @@ def test_format_skills():
     text = helpers.format_skills(["назвать цвета"], 10, 2)
     assert "✅ Назвать цвета" in text and "10" in text
     assert "Пока пусто" in helpers.format_skills([], 0, 0)
+
+
+def test_report_and_skills_show_missions():
+    r = {"days": 1, "done": 1, "sessions": 1, "new_words": 3, "learned": 0, "streak": 1, "stars": 5, "missions": 2}
+    assert "Миссий в жизни выполнено: 2" in helpers.format_report(r)
+    assert "Миссий в жизни выполнено: 4" in helpers.format_skills([], 0, 0, 4)
+
+
+def test_phrase_match_accepts_name_phrase():
+    assert helpers.phrase_match("My name is...", "My name is Anna")

@@ -24,6 +24,7 @@ def format_report(r: dict) -> str:
         "👪 <b>Отчёт за 7 дней</b>\n\n"
         f"📅 Занимался(ась) дней: {r['days']} из 7\n"
         f"🏁 Пройдено заданий: {r['done']} (всего игр: {r['sessions']})\n"
+        f"🌍 Миссий в жизни выполнено: {r.get('missions', 0)}\n"
         f"📚 Новых слов: {r['new_words']}, выучено: {r['learned']}\n"
         f"🔥 Дней подряд: {r['streak']}\n"
         f"⭐ Всего звёзд: {r['stars']}"
@@ -80,11 +81,12 @@ def phrase_match(expected: str, heard: str) -> bool:
     return difflib.SequenceMatcher(None, want, got).ratio() >= 0.75
 
 
-def format_skills(can_dos: list[str], total_words: int, learned_words: int) -> str:
+def format_skills(can_dos: list[str], total_words: int, learned_words: int, missions: int = 0) -> str:
     """Раздел «Я умею» (HTML)."""
     if can_dos:
         lines = "\n".join(f"✅ {safe(c[:1].upper() + c[1:])}" for c in can_dos)
     else:
         lines = "Пока пусто. Пройди первую игру, и здесь появится первое умение! 🌱"
     return (f"🏅 <b>Я умею</b>\n\n{lines}\n\n"
-            f"📚 Слов в коллекции: {total_words}, выучено: {learned_words}")
+            f"📚 Слов и фраз в коллекции: {total_words}, выучено: {learned_words}\n"
+            f"🌍 Миссий в жизни выполнено: {missions}")
