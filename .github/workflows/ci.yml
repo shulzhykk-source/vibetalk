@@ -53,6 +53,31 @@ jobs:
           pip install pip-audit==2.7.3
           pip-audit -r requirements.txt
 
+  iac:
+    # Infrastructure as code: OpenTofu (the server) and Ansible (its setup) are checked without touching any real server.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+      - name: OpenTofu - formatting
+        run: tofu fmt -check -recursive infra
+      - name: OpenTofu - validate
+        run: |
+          cd infra
+          tofu init -backend=false -input=false
+          tofu validate
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Ansible - lint
+        run: |
+          pip install ansible-lint==24.10.0
+          ansible-lint ansible
+      - name: Ansible - syntax check of the playbook
+        run: |
+          cd ansible
+          ansible-playbook -i inventory.example.ini site.yml --syntax-check
+
   docker:
     needs: check
     runs-on: ubuntu-latest
