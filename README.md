@@ -1,30 +1,37 @@
 # VibeTalk
 
-A Telegram bot that helps people practice spoken English in real-life situations
-(ordering coffee, a job interview, a doctor visit...). An AI partner plays the other role,
-then gives feedback and turns useful phrases into flashcards with spaced repetition.
+Two Telegram bots that help people practice spoken English in real-life situations:
 
-This repository is also a **DevOps portfolio project**: the bot is small on purpose, and most of the
-work is the delivery pipeline and the operations around it - CI/CD with automatic rollback,
-a hardened server, PostgreSQL with streaming replication, verified backups, and a failover drill
-documented in a [runbook](docs/RUNBOOK.md).
+- **VibeTalk** for adults (ordering coffee, a job interview, a doctor visit...). An AI partner plays the
+  other role, then gives feedback and turns useful phrases into flashcards with spaced repetition.
+- **VibeTalk Kids** for children 4-16 in four age groups. A voice teacher ("Miss Lily") teaches a few useful phrases
+  per lesson, the child repeats them aloud, talks with the teacher, and gets a small "mission for real life".
+  Built with child safety in mind (see [Kids bot](#kids-bot)).
+
+This repository is also a **DevOps portfolio project**: the bots are small on purpose, and most of the
+work is the delivery pipeline and the operations around it - CI/CD with security gates and automatic rollback,
+a hardened server, PostgreSQL with streaming replication, verified backups, infrastructure as code, and a
+failover drill documented in a [runbook](docs/RUNBOOK.md).
 
 ## What it demonstrates
 
 | Area | What is in the repo | Status |
 |---|---|---|
 | CI | GitHub Actions: lint (ruff), tests on a real PostgreSQL service container, Docker build, compose validation | done |
-| CD | Push to `main` -> image to ghcr.io -> SSH deploy -> health check -> **automatic rollback** | done |
-| Containers | Non-root user, read-only filesystem, all capabilities dropped, memory limits, log rotation, health check | done |
-| Databases | PostgreSQL 16, **streaming replication** (primary + replica), replication slot | done |
-| Backups | Daily `pg_dump`, integrity check, rotation, **restore test** into a temporary database | done |
+| Security scanning | **gitleaks** (secrets in the whole git history), **pip-audit** (dependencies), **Trivy** (image, fails on fixable CRITICAL), Dependabot weekly update PRs | done |
+| IaC checks in CI | `tofu fmt` + `tofu validate`, `ansible-lint`, playbook syntax check - no real server is touched | done |
+| Branch protection | Ruleset on `main`: changes only through a pull request with 4 required checks, no force push, no deletion | done |
+| CD | Merge to `main` -> checks again -> image to ghcr.io -> SSH deploy -> health check of **both bots** -> **automatic rollback** | done |
+| Containers | Non-root user, read-only filesystem, all capabilities dropped, memory limits, log rotation, health check (heartbeat + database) | done |
+| Databases | PostgreSQL 16, **streaming replication** (primary + replica), replication slot; separate database and role per bot | done |
+| Backups | Daily `pg_dump` per database, integrity check, rotation, **restore test** into a temporary database (tables are discovered automatically) | done |
 | Reliability drills | Failover to the replica (14 s) and failback (25 s) rehearsed on the real server, no data lost | done |
-| Operations | [Runbook](docs/RUNBOOK.md) with 8 incident scenarios and an honest list of gaps | done |
-| Server hardening | SSH keys only, root login off, firewall, dedicated deploy user and robot key | done |
+| Monitoring | Watchdog every minute (container state, disk usage) with alerts to Telegram | done |
+| Operations | [Runbook](docs/RUNBOOK.md) with incident scenarios and an honest list of gaps | done |
+| Server hardening | SSH keys only, root login and password login off, firewall (only SSH open), dedicated deploy user and robot key, secrets files readable by the owner only | done |
 | Infrastructure as Code | **OpenTofu** (server + firewall on DigitalOcean) and **Ansible** (configuration); a clean server was built and the playbook re-run with `changed=0` | done |
+| Metrics and dashboards | Prometheus + Grafana, an external "is the server alive" check | planned |
 | Cloud | Move to a managed cloud setup, off-site backups, replica on a separate machine | planned |
-| Monitoring | Prometheus + Grafana, alerts, a health check that tests the database | planned |
-| Security scanning | Image and dependency scanning in CI | planned |
 
 ## Rebuild a server from scratch
 
@@ -36,13 +43,15 @@ The whole server is reproducible from this repository (OpenTofu is the open-sour
    cd infra && tofu init && tofu apply
    ```
 
-2. Copy `ansible/inventory.example.ini` to `ansible/inventory.ini`, put the new IP in it (first run as `root`), then configure the server:
+2. Copy `ansible/inventory.example.ini` to `ansible/inventory.ini`, put the new IP in it (first run as `root`), install the
+   collections and configure the server:
 
    ```
-   cd ansible && ansible-playbook site.yml
+   cd ansible && ansible-galaxy collection install -r requirements.yml && ansible-playbook site.yml
    ```
 
-3. Fill in `~/vibetalk/.env` on the server (secrets are deliberately not in Ansible), then push to `main` so the pipeline deploys the app.
+3. Fill in `~/vibetalk/.env` (and `~/vibetalk/.env.kids` for the kids bot) on the server - secrets are deliberately not in Ansible -
+   then push to `main` so the pipeline deploys the app.
 4. Switch the inventory user to `deploy` (the playbook turns root login off) and run the playbook again: it must report `changed=0`.
 
 Remove a test server with `tofu destroy`.
@@ -51,28 +60,40 @@ Remove a test server with `tofu destroy`.
 
 ```mermaid
 flowchart LR
-    U[User in Telegram] <-->|long polling| BOT
+    U[Adult in Telegram] <-->|long polling| BOT
+    K[Child in Telegram] <-->|long polling| KIDS
     subgraph Server["Server (Docker Compose)"]
-        BOT[vibetalk<br/>Python bot] -->|SQL| DB[(vibetalk-db<br/>PostgreSQL primary)]
+        BOT[vibetalk<br/>adult bot] -->|SQL| DB[(vibetalk-db<br/>PostgreSQL primary)]
+        KIDS[vibetalk-kids<br/>same image, own secrets] -->|SQL, own database| DB
         DB -->|streaming replication| REP[(vibetalk-db-replica<br/>read-only copy)]
-        CRON[cron 03:17 UTC] -->|pg_dump| BK[/~/backups<br/>7 daily copies/]
+        CRON[cron 03:17 and 03:27 UTC] -->|pg_dump, one per database| BK[/~/backups and ~/backups-kids<br/>7 daily copies each/]
         DB -.-> CRON
+        WATCH[alert.sh every minute]
     end
     BOT -->|HTTPS| AI[Gemini API]
+    KIDS -->|HTTPS| AI
+    WATCH -->|alerts| TG[Telegram chat of the owner]
 ```
 
-- No inbound ports except SSH: the bot polls Telegram, so nothing is exposed to the internet.
+- No inbound ports except SSH: the bots poll Telegram, so nothing is exposed to the internet.
 - The database port is not published; only containers in the Compose network can reach it.
+- Both bots run from one image (`command` differs), but have separate environment files, separate databases and roles,
+  and separate backup folders, so a mistake in one does not touch the other.
 
 ## Delivery pipeline
 
 ```mermaid
 flowchart LR
-    P[git push to main] --> C[CI: ruff + pytest<br/>on PostgreSQL]
-    C --> D[CI: compose check<br/>+ docker build]
-    D --> R[Publish image<br/>ghcr.io :sha]
+    PR[Pull request] --> CHK[check<br/>ruff + pytest on PostgreSQL]
+    PR --> SEC[security<br/>gitleaks + pip-audit]
+    PR --> IAC[iac<br/>tofu validate + ansible-lint]
+    CHK --> DK[docker<br/>compose check + build + Trivy]
+    DK --> M{all 4 green?<br/>branch protection}
+    SEC --> M
+    IAC --> M
+    M -->|merge to main| R[Same checks again,<br/>publish image ghcr.io :sha]
     R --> S[SSH to server<br/>pull + up]
-    S --> H{healthy<br/>in 3 min?}
+    S --> H{both bots healthy<br/>in 3 min?}
     H -->|yes| OK[done, new image recorded]
     H -->|no| RB[automatic rollback<br/>to previous image]
 ```
@@ -84,7 +105,10 @@ Details that matter:
   server host key is pinned in a secret.
 - Jobs get the minimum GitHub permissions they need; runs are serialized so two deploys never overlap.
 - The previous healthy image is stored on the server (`.current_image`); a failed deploy restores it
-  and the job ends red. Tested with a deliberately broken image.
+  and the job ends red. Tested with a deliberately broken image. The kids bot is only part of the check
+  when its secrets file is filled in, so a fresh test server does not fail the deploy.
+- Dependabot opens pull requests for libraries, GitHub Actions and the base image; they go through the same
+  checks and are merged one at a time while watching the bots.
 
 ## Reliability, measured
 
@@ -93,21 +117,43 @@ Details that matter:
 | Primary database stopped, replica promoted, bot switched over | 14 seconds |
 | Return to the normal layout (data written during the incident kept) | 25 seconds |
 | Data lost in the drill | none observed |
-| Backup restore test (compares row counts with the live database) | passes |
+| Backup restore test, main database (compares row counts with the live database) | passes |
+| Backup restore test, kids database | passes |
 
 Steps and commands: [docs/RUNBOOK.md](docs/RUNBOOK.md). It also lists what is **not** covered yet.
+
+## Kids bot
+
+`VibeTalk Kids` is a second service, built so that it can be tested with real families without risking children's data:
+
+- **Minimal data.** It stores only the Telegram id, the age group, stars, streak and learned words. It does not store
+  conversation text, voice or photos, and never asks for a surname, address, school or phone. `/delete_me` removes everything.
+- **Two safety layers.** The child's message is checked before it goes to the AI (personal data, adult topics, signs of distress),
+  and the AI reply is checked again before it is sent.
+- **Limits.** A daily limit of replies per child and a global daily limit protect the AI quota.
+- **Honest about being an AI.** The teacher says so when asked.
+- **Learning design.** Lessons are a fixed curriculum per age group (a few life-useful phrases, a short dialogue, a "mission for real life"),
+  spaced repetition of words, and a lesson counts as done only when the child really said the required words.
+- **Tested.** Pure logic (spaced repetition, streaks, safety filters, curriculum, helper functions) is covered by unit tests that run in CI.
+
+Settings of the kids bot (names only, values live in `.env.kids` on the server): `KIDS_TELEGRAM_TOKEN`, `GEMINI_API_KEY`,
+`KIDS_DATABASE_URL`, `KIDS_DAILY_LIMIT`, `KIDS_GLOBAL_DAILY_LIMIT`, `REMINDER_TZ`.
 
 ## Repository layout
 
 ```
-src/                  the bot (bot.py, ai_helper.py, database.py, scenarios*.py)
+src/                  the adult bot (bot.py, ai_helper.py, database.py, scenarios*.py)
+src/kids_bot.py       the kids bot entry point; src/kids/ holds its logic (curriculum, safety, storage, spaced repetition...)
 tests/                pytest; database tests need PostgreSQL (DATABASE_URL)
-scripts/              deploy.sh, backup.sh, restore-test.sh, setup-replication.sh,
-                      replica-entrypoint.sh, failover.sh, failback.sh, healthcheck.py
+scripts/              deploy.sh, backup.sh, restore-test.sh, setup-replication.sh, replica-entrypoint.sh,
+                      failover.sh, failback.sh, healthcheck.py, alert.sh
+infra/                OpenTofu: server and firewall
+ansible/              playbook and roles (base, docker, firewall, ssh_hardening, users, app), requirements.yml
 .github/workflows/    ci.yml (checks), deploy.yml (publish + deploy)
+.github/dependabot.yml  weekly dependency update PRs
 docs/RUNBOOK.md       what to do when something breaks
-Dockerfile            image of the bot
-docker-compose.yml    bot + PostgreSQL primary + replica
+Dockerfile            image shared by both bots
+docker-compose.yml    adult bot + kids bot + PostgreSQL primary + replica
 ```
 
 ## Run it locally
@@ -125,7 +171,8 @@ docker compose logs -f bot
 ```
 
 The replica is part of the server layout (its helper scripts are copied there by the pipeline),
-so locally only the bot and the primary database run.
+so locally only the bot and the primary database run. The kids bot needs its own `.env.kids`
+and a database that is created by hand (see the limitations below).
 
 Run the tests (they need a PostgreSQL; this one-liner starts a throwaway one):
 
@@ -146,4 +193,9 @@ ruff check src tests
   for a project this size.
 - Replication is asynchronous, so the last moments before a crash can be missing on the replica.
 - One bot instance per Telegram token (long polling); scaling out would need webhooks.
-- No monitoring or alerts yet (planned).
+- The watchdog only knows "up or down" and disk usage; there are no metrics or dashboards yet (planned).
+  If the whole server dies, the watchdog dies with it; an external check is planned.
+- The kids database and its role were created by hand and are not yet created by code. The kids backup cron entry is
+  defined in Ansible, but on the live server it was first added by hand; the manual line has to be removed before the playbook is applied, or the backup runs twice.
+- SQL of the kids bot is tested only against a real PostgreSQL in manual checks, not yet by automated integration tests.
+- The kids bot has no automated end-to-end test of the Telegram conversation (handlers are tested by hand during a pilot).
