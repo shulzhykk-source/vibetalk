@@ -1,6 +1,6 @@
 ---
 # Application FILES (compose file, scripts) are delivered by the deploy pipeline, not here.
-# This role only prepares the places they live in and the scheduled backup.
+# This role only prepares the places they live in and the scheduled backups.
 - name: Project directory
   ansible.builtin.file:
     path: "{{ deploy_home }}/vibetalk"
@@ -49,3 +49,29 @@
     name: "vibetalk alert watchdog"
     user: "{{ deploy_user }}"
     job: "bash $HOME/vibetalk/alert.sh >> $HOME/backups/alert.log 2>&1"
+
+# ---- VibeTalk Kids: its own database (vibetalk_kids), its own secrets file and its own backups ----
+- name: Kids backup directory (kept apart so retention of the two databases never mixes)
+  ansible.builtin.file:
+    path: "{{ deploy_home }}/backups-kids"
+    state: directory
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: "0755"
+
+- name: Kids secrets file exists with strict permissions
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ deploy_home }}/vibetalk/.env.kids"
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: "0600"
+    force: false
+
+- name: Daily kids database backup (10 minutes after the main one)
+  ansible.builtin.cron:
+    name: "vibetalk kids postgres backup"
+    user: "{{ deploy_user }}"
+    minute: "{{ (backup_minute | int + 10) % 60 }}"
+    hour: "{{ backup_hour }}"
+    job: "BACKUP_DIR=$HOME/backups-kids DB_NAME=vibetalk_kids bash $HOME/vibetalk/backup.sh >> $HOME/backups-kids/backup.log 2>&1"
