@@ -71,7 +71,7 @@ jobs:
           python-version: "3.12"
       - name: Ansible - lint
         run: |
-          pip install ansible-lint==24.10.0
+          pip install "ansible-core>=2.17,<2.18" ansible-lint==24.10.0
           ansible-lint ansible
       - name: Ansible - syntax check of the playbook
         run: |
