@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Update the bot on the server. The GitHub robot runs this over SSH.
+# Update the bots on the server. The GitHub robot runs this over SSH.
 # Needs: IMAGE (which image to run) and GHCR_USER. The registry password comes from stdin.
 set -euo pipefail
 
@@ -24,11 +24,27 @@ docker pull "$IMAGE"
 echo "==> Starting"
 IMAGE="$IMAGE" docker compose up -d
 
-echo "==> Waiting for the bot to become healthy"
+# The main bot is always checked. The kids bot only when its secrets file is filled in
+# (a fresh or test server has an empty .env.kids and the kids bot is not expected to run there).
+CONTAINERS="vibetalk"
+if [ -s .env.kids ]; then
+  CONTAINERS="vibetalk vibetalk-kids"
+fi
+
+all_healthy() {
+  local ok=0 c status
+  for c in $CONTAINERS; do
+    status="$(docker inspect --format '{{.State.Health.Status}}' "$c" 2>/dev/null || echo none)"
+    echo "    $c: $status"
+    [ "$status" = "healthy" ] || ok=1
+  done
+  return "$ok"
+}
+
+echo "==> Waiting for healthy: $CONTAINERS"
 for i in $(seq 1 36); do
-  STATUS="$(docker inspect --format '{{.State.Health.Status}}' vibetalk 2>/dev/null || echo none)"
-  echo "    check $i: $STATUS"
-  if [ "$STATUS" = "healthy" ]; then
+  echo "  check $i"
+  if all_healthy; then
     echo "$IMAGE" > .current_image
     echo "==> Done: running $IMAGE"
     exit 0
@@ -36,7 +52,7 @@ for i in $(seq 1 36); do
   sleep 5
 done
 
-echo "==> The bot did not become healthy. Last logs:"
+echo "==> Not everything became healthy. Last logs:"
 docker compose logs --tail 30 || true
 
 if [ -n "$PREV" ]; then
