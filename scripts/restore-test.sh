@@ -2,6 +2,10 @@
 # Restore drill: makes a fresh backup, restores it into a SEPARATE temporary database
 # and checks that every table has the same number of rows as the live database.
 # The live database is not touched. Run: bash ~/vibetalk/restore-test.sh
+#
+# Main bot database (default):   bash ~/vibetalk/restore-test.sh
+# Kids bot database:             BACKUP_DIR=$HOME/backups-kids DB_NAME=vibetalk_kids bash ~/vibetalk/restore-test.sh
+# The tables are discovered automatically; set TABLES="a b c" to check only some of them.
 set -euo pipefail
 
 BACKUP_DIR="${BACKUP_DIR:-$HOME/backups}"
@@ -9,9 +13,16 @@ CONTAINER="${CONTAINER:-vibetalk-db}"
 DB_USER="${DB_USER:-vibetalk}"
 DB_NAME="${DB_NAME:-vibetalk}"
 TMP_DB="restore_test"
-TABLES="users vocabulary missions custom_scenarios feedback usage_daily"
 
 psql_in() { docker exec -i "$CONTAINER" psql -U "$DB_USER" -v ON_ERROR_STOP=1 -q "$@"; }
+
+if [ -z "${TABLES:-}" ]; then
+  TABLES="$(psql_in -d "$DB_NAME" -At -c "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1" | tr '\n' ' ')"
+fi
+if [ -z "${TABLES// /}" ]; then
+  echo "ERROR: no tables found in $DB_NAME, nothing to check"
+  exit 1
+fi
 
 counts() {  # counts <database> -> "users=1 vocabulary=0 ..."
   local out="" t n
@@ -37,7 +48,7 @@ echo "live:     $live"
 echo "restored: $restored"
 
 if [ "$live" = "$restored" ]; then
-  echo "OK: backup restores correctly"
+  echo "OK: backup restores correctly ($DB_NAME)"
 else
   echo "ERROR: row counts differ (if the bot wrote data during the test, just run it again)"
   exit 1
