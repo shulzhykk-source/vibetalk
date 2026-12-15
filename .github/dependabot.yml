@@ -1,0 +1,17 @@
+# Dependabot opens a Pull Request when a dependency, a GitHub Action or the base image has a new version.
+# The usual CI then checks it, so updates are reviewed, not applied blindly.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly
