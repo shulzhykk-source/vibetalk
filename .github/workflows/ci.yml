@@ -22,7 +22,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -38,7 +38,7 @@ jobs:
     # Secrets in the code (whole git history) and known vulnerabilities in the Python dependencies.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0              # gitleaks reads the whole history, not only the last commit
       - name: Scan for committed secrets (gitleaks)
@@ -57,7 +57,7 @@ jobs:
     # Infrastructure as code: OpenTofu (the server) and Ansible (its setup) are checked without touching any real server.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: opentofu/setup-opentofu@v1
       - name: OpenTofu - formatting
         run: tofu fmt -check -recursive infra
@@ -83,7 +83,7 @@ jobs:
     needs: check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Validate compose file
         run: |
           cp .env.example .env
