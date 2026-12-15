@@ -34,6 +34,25 @@ jobs:
         env:
           DATABASE_URL: postgresql://vibetalk:ci@localhost:5432/vibetalk_test
 
+  security:
+    # Secrets in the code (whole git history) and known vulnerabilities in the Python dependencies.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0              # gitleaks reads the whole history, not only the last commit
+      - name: Scan for committed secrets (gitleaks)
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | tar -xz gitleaks
+          ./gitleaks detect --source . --redact --no-banner --verbose
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check dependencies for known vulnerabilities (pip-audit)
+        run: |
+          pip install pip-audit==2.7.3
+          pip-audit -r requirements.txt
+
   docker:
     needs: check
     runs-on: ubuntu-latest
@@ -45,3 +64,11 @@ jobs:
           POSTGRES_PASSWORD=ci REPLICATION_PASSWORD=ci docker compose config -q
       - name: Build Docker image
         run: docker build -t vibetalk:ci .
+      - name: Scan the image, fail on CRITICAL vulnerabilities that have a fix (Trivy)
+        run: >
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1
+          image --no-progress --ignore-unfixed --severity CRITICAL --exit-code 1 vibetalk:ci
+      - name: Report HIGH vulnerabilities (does not fail the build)
+        run: >
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1
+          image --no-progress --ignore-unfixed --severity HIGH --exit-code 0 vibetalk:ci
