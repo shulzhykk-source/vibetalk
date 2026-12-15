@@ -75,3 +75,17 @@
     minute: "{{ (backup_minute | int + 10) % 60 }}"
     hour: "{{ backup_hour }}"
     job: "BACKUP_DIR=$HOME/backups-kids DB_NAME=vibetalk_kids bash $HOME/vibetalk/backup.sh >> $HOME/backups-kids/backup.log 2>&1"
+
+# ---- External dead-man's switch (Healthchecks.io) ----
+# The ping URL is a secret, so it is NOT in this repository. It lives in ~/.healthchecks_url (mode 600),
+# put there by hand with `read -rs` (see docs/RUNBOOK.md). Until that file exists the job does nothing.
+# The ping is sent only while the main bot container is healthy: if it stops, pings stop, and an alert is sent.
+- name: Healthchecks.io ping every 5 minutes (only while the main bot is healthy)
+  ansible.builtin.cron:
+    name: "vibetalk healthchecks ping"
+    user: "{{ deploy_user }}"
+    minute: "*/5"
+    job: >-
+      [ -s $HOME/.healthchecks_url ] &&
+      docker ps -q -f name=^vibetalk$ -f health=healthy | grep -q . &&
+      curl -fsS -m 10 --retry 3 -o /dev/null "$(cat $HOME/.healthchecks_url)"
