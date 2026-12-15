@@ -72,6 +72,7 @@ jobs:
       - name: Ansible - lint
         run: |
           pip install "ansible-core>=2.17,<2.18" ansible-lint==24.10.0
+          ansible-galaxy collection install -r ansible/requirements.yml
           ansible-lint ansible
       - name: Ansible - syntax check of the playbook
         run: |

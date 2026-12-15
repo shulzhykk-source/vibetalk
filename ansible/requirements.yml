@@ -1,0 +1,6 @@
+---
+# Ansible collections the playbook needs (modules such as ansible.posix.mount live in collections).
+# Install: ansible-galaxy collection install -r ansible/requirements.yml
+collections:
+  - name: ansible.posix
+  - name: community.general
