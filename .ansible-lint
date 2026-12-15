@@ -1,0 +1,4 @@
+# ansible-lint settings. "basic" is the gentlest profile; tighten it step by step (moderate, safety, production).
+profile: basic
+exclude_paths:
+  - ansible/inventory.ini     # real server address, git-ignored
