@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:                       # временная база только для тестов
-        image: postgres:16-alpine
+        image: public.ecr.aws/docker/library/postgres:16-alpine
         env:
           POSTGRES_USER: vibetalk
           POSTGRES_PASSWORD: ci
@@ -89,12 +89,12 @@ jobs:
           cp .env.example .env
           POSTGRES_PASSWORD=ci REPLICATION_PASSWORD=ci docker compose config -q
       - name: Build Docker image
-        run: docker build -t vibetalk:ci .
+        run: docker build --build-arg PYTHON_IMAGE=public.ecr.aws/docker/library/python:3.12-slim -t vibetalk:ci .
       - name: Scan the image, fail on CRITICAL vulnerabilities that have a fix (Trivy)
         run: >
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock public.ecr.aws/aquasecurity/trivy:0.58.1
           image --no-progress --ignore-unfixed --severity CRITICAL --exit-code 1 vibetalk:ci
       - name: Report HIGH vulnerabilities (does not fail the build)
         run: >
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock public.ecr.aws/aquasecurity/trivy:0.58.1
           image --no-progress --ignore-unfixed --severity HIGH --exit-code 0 vibetalk:ci
