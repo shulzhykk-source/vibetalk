@@ -1,0 +1,115 @@
+# Metrics and dashboards for VibeTalk. A separate compose project: it never touches the bots or the databases.
+# Nothing here is reachable from the internet: Grafana and Prometheus listen on 127.0.0.1 of the server only.
+# Look at them through an SSH tunnel:  ssh -L 3000:127.0.0.1:3000 deploy@<SERVER_IP>   then open http://localhost:3000
+#
+# Start (the deploy script does it when monitoring/.env exists):
+#   docker compose -f monitoring/docker-compose.yml --env-file monitoring/.env up -d
+# monitoring/.env holds only GRAFANA_ADMIN_PASSWORD (chmod 600, never in git).
+services:
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: vibetalk-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d       # one week of history is enough here
+      - --storage.tsdb.retention.size=1GB      # and the disk can never be eaten by metrics
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    mem_limit: 192m
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  grafana:
+    image: grafana/grafana-oss:11.4.0
+    container_name: vibetalk-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in monitoring/.env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_SERVER_ROOT_URL: http://localhost:3000
+    volumes:
+      - grafanadata:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus
+    mem_limit: 192m
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  node-exporter:
+    # The machine itself: memory, swap, processor, disk.
+    image: prom/node-exporter:v1.8.2
+    container_name: vibetalk-node-exporter
+    restart: unless-stopped
+    command:
+      - --path.rootfs=/host
+      - --collector.disable-defaults
+      - --collector.cpu
+      - --collector.meminfo
+      - --collector.filesystem
+      - --collector.loadavg
+      - --collector.netdev
+      - --collector.diskstats
+      - --collector.uname
+      - --collector.time
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+    mem_limit: 48m
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  cadvisor:
+    # The containers: memory and processor of each one (vibetalk, vibetalk-kids, the databases).
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    container_name: vibetalk-cadvisor
+    restart: unless-stopped
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=30s
+      - --disable_metrics=percpu,sched,tcp,udp,advtcp,hugetlb,referenced_memory,cpu_topology,resctrl,process,disk,diskIO
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    devices:
+      - /dev/kmsg
+    mem_limit: 160m
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  promdata:
+  grafanadata:

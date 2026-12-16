@@ -87,7 +87,7 @@ jobs:
       - name: Validate compose file
         run: |
           cp .env.example .env
-          POSTGRES_PASSWORD=ci REPLICATION_PASSWORD=ci docker compose config -q
+          POSTGRES_PASSWORD=ci REPLICATION_PASSWORD=ci docker compose config -q && GRAFANA_ADMIN_PASSWORD=ci docker compose -f monitoring/docker-compose.yml config -q
       - name: Build Docker image
         run: docker build --build-arg PYTHON_IMAGE=public.ecr.aws/docker/library/python:3.12-slim -t vibetalk:ci .
       - name: Scan the image, fail on CRITICAL vulnerabilities that have a fix (Trivy)
