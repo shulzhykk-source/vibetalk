@@ -21,6 +21,21 @@ echo "==> Currently running: ${PREV:-nothing}"
 echo "==> Pulling $IMAGE"
 docker pull "$IMAGE"
 
+# The kids database and its role live in the shared Postgres container. Make sure they exist before the kids bot
+# starts (a brand-new server has neither). Skipped when .env.kids is empty. A problem here is reported loudly
+# but does not stop the deploy of the main bot.
+if [ -s .env.kids ] && [ -f init-kids-db.sh ]; then
+  echo "==> Making sure the kids database exists"
+  IMAGE="$IMAGE" docker compose up -d db
+  for i in $(seq 1 24); do
+    if [ "$(docker inspect --format '{{.State.Health.Status}}' vibetalk-db 2>/dev/null || echo none)" = "healthy" ]; then
+      break
+    fi
+    sleep 5
+  done
+  bash init-kids-db.sh || echo "WARNING: kids database check failed, see the message above"
+fi
+
 echo "==> Starting"
 IMAGE="$IMAGE" docker compose up -d
 
