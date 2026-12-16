@@ -14,11 +14,27 @@ from psycopg.rows import dict_row
 from . import progress, srs
 
 
+def db_url():
+    """Адрес базы из KIDS_DATABASE_URL (postgresql://user:pass@host:5432/db).
+
+    Если задан KIDS_DB_HOST, подставляем его вместо хоста из адреса. Так при аварии (failover.sh) детского
+    бота можно переключить на реплику, не трогая файл с секретами. Пароль не разбираем и не меняем.
+    """
+    url = os.environ.get("KIDS_DATABASE_URL") or os.environ["DATABASE_URL"]
+    host = os.environ.get("KIDS_DB_HOST", "").strip()
+    if not host:
+        return url
+    scheme, sep, rest = url.partition("://")
+    netloc, slash, tail = rest.partition("/")
+    userinfo, at, hostport = netloc.rpartition("@")
+    _, colon, port = hostport.partition(":")
+    return scheme + sep + userinfo + at + host + colon + port + slash + tail
+
+
 @contextmanager
 def connect():
     """Коммит при успехе, откат при ошибке, закрытие в любом случае."""
-    url = os.environ.get("KIDS_DATABASE_URL") or os.environ["DATABASE_URL"]  # postgresql://user:pass@host:5432/db
-    with psycopg.connect(url, connect_timeout=10, row_factory=dict_row) as conn:
+    with psycopg.connect(db_url(), connect_timeout=10, row_factory=dict_row) as conn:
         yield conn
 
 
