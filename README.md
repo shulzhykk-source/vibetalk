@@ -25,12 +25,12 @@ failover drill documented in a [runbook](docs/RUNBOOK.md).
 | Containers | Non-root user, read-only filesystem, all capabilities dropped, memory limits, log rotation, health check (heartbeat + database) | done |
 | Databases | PostgreSQL 16, **streaming replication** (primary + replica), replication slot; separate database and role per bot | done |
 | Backups | Daily `pg_dump` per database, integrity check, rotation, **restore test** into a temporary database (tables are discovered automatically) | done |
-| Reliability drills | Failover to the replica (14 s) and failback (25 s) rehearsed on the real server, no data lost | done |
-| Monitoring | Watchdog every minute (container state, disk usage) with alerts to Telegram | done |
+| Reliability drills | Failover to the replica and failback rehearsed on the real server (adult bot, then both bots), no data lost. The second drill found a real bug (kids health check) that was fixed afterwards | done |
+| Monitoring | Watchdog every minute (container state, disk usage) with alerts to Telegram, plus an external dead-man's switch (Healthchecks.io); the alert path was tested by stopping the bot | done |
 | Operations | [Runbook](docs/RUNBOOK.md) with incident scenarios and an honest list of gaps | done |
 | Server hardening | SSH keys only, root login and password login off, firewall (only SSH open), dedicated deploy user and robot key, secrets files readable by the owner only | done |
 | Infrastructure as Code | **OpenTofu** (server + firewall on DigitalOcean) and **Ansible** (configuration); a clean server was built and the playbook re-run with `changed=0` | done |
-| Metrics and dashboards | Prometheus + Grafana, an external "is the server alive" check | planned |
+| Metrics and dashboards | Prometheus + Grafana | planned |
 | Cloud | Move to a managed cloud setup, off-site backups, replica on a separate machine | planned |
 
 ## Rebuild a server from scratch
@@ -114,9 +114,11 @@ Details that matter:
 
 | Drill | Result |
 |---|---|
-| Primary database stopped, replica promoted, bot switched over | 14 seconds |
-| Return to the normal layout (data written during the incident kept) | 25 seconds |
-| Data lost in the drill | none observed |
+| Primary database stopped, replica promoted, adult bot switched over (2026-12-02) | 14 seconds |
+| Same with both bots (2026-12-16) | both answered from the replica; the script timed out because of a kids health check bug, fixed afterwards (not re-run yet) |
+| Return to the normal layout with both bots and both databases (2026-12-16) | 58 seconds |
+| Data lost in the drills | none observed (a marker row written on the replica came back) |
+| External alert: bot stopped on purpose | Telegram message in about 2 minutes, email from Healthchecks.io in about 10 |
 | Backup restore test, main database (compares row counts with the live database) | passes |
 | Backup restore test, kids database | passes |
 
@@ -172,7 +174,7 @@ docker compose logs -f bot
 
 The replica is part of the server layout (its helper scripts are copied there by the pipeline),
 so locally only the bot and the primary database run. The kids bot needs its own `.env.kids`
-and a database that is created by hand (see the limitations below).
+and its own database. On the server the database and role are created by `scripts/init-kids-db.sh`, which the deploy script runs.
 
 Run the tests (they need a PostgreSQL; this one-liner starts a throwaway one):
 
@@ -194,8 +196,9 @@ ruff check src tests
 - Replication is asynchronous, so the last moments before a crash can be missing on the replica.
 - One bot instance per Telegram token (long polling); scaling out would need webhooks.
 - The watchdog only knows "up or down" and disk usage; there are no metrics or dashboards yet (planned).
-  If the whole server dies, the watchdog dies with it; an external check is planned.
-- The kids database and its role were created by hand and are not yet created by code. The kids backup cron entry is
-  defined in Ansible, but on the live server it was first added by hand; the manual line has to be removed before the playbook is applied, or the backup runs twice.
+  The external check covers the loss of the whole server, but it is email only and its secret ping URL is put on the server by hand.
+- The failover script was fixed after the second drill but has not been drilled again. A deploy during a failover would undo it
+  (the runbook says not to deploy; the pipeline does not enforce it).
+- CI takes base images from the AWS public mirror because Docker Hub rate-limited the shared runners; a mirror can lag behind.
 - SQL of the kids bot is tested only against a real PostgreSQL in manual checks, not yet by automated integration tests.
 - The kids bot has no automated end-to-end test of the Telegram conversation (handlers are tested by hand during a pilot).

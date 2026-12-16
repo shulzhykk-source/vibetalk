@@ -15,6 +15,8 @@ Server (Ubuntu 24.04, Docker Compose, folder ~/vibetalk)  <---------------------
   vibetalk-db-replica PostgreSQL 16, streaming replica (read-only copy)
 Backups: ~/backups/*.sql.gz (adult) at 03:17 UTC and ~/backups-kids/*.sql.gz (kids) at 03:27 UTC, last 7 of each kept
 Watchdog: alert.sh runs every minute (cron), checks the 4 containers and disk usage, alerts to Telegram
+External check: every 5 minutes a cron job pings Healthchecks.io, but only while the adult bot is healthy.
+                No ping for 10 minutes -> an email "vibetalk-server is DOWN". Works even if the whole server is dead.
 ```
 
 - Connect: `ssh deploy@<SERVER_IP>` (key only, no passwords).
@@ -22,7 +24,10 @@ Watchdog: alert.sh runs every minute (cron), checks the 4 containers and disk us
 - The adult bot reaches the database through `DATABASE_URL`. The host part is `${DB_HOST:-db}`:
   normally `db`, during a failover `db-replica`.
 - The kids bot has its own database `vibetalk_kids` and its own role `kids` (`KIDS_DATABASE_URL` in `.env.kids`).
-- Secrets live only in `~/vibetalk/.env` and `~/vibetalk/.env.kids` (both chmod 600) and in GitHub Secrets.
+- The 4 cron entries (adult backup, kids backup, watchdog, Healthchecks ping) are defined in Ansible; do not add cron lines by hand.
+- The kids database and role are created by `~/vibetalk/init-kids-db.sh` (safe to run again). The deploy script runs it on every deploy
+  when `.env.kids` is filled in, and it prints `kids role and database are in place` in the deploy log.
+- Secrets live only in `~/vibetalk/.env`, `~/vibetalk/.env.kids` and `~/.healthchecks_url` (all chmod 600) and in GitHub Secrets.
   Never paste them in chats or tickets. Enter tokens on the server with `read -rs`, never in a chat or a screenshot.
 
 ## 2. First look (works for every incident)
@@ -78,7 +83,7 @@ It does **not** prove that Telegram, the voice engine or the AI answer, so also 
 3. Restart only the kids bot: `cd ~/vibetalk && IMAGE="$(cat .current_image)" docker compose up -d --force-recreate kids`.
 4. The kids bot keeps no conversation on disk. After a restart a child just taps "Start" again; stars, words and progress are in the database.
 
-### 3.4 The primary database is down  (rehearsed 2026-12-02, adult bot)
+### 3.4 The primary database is down  (rehearsed 2026-12-02 with the adult bot, 2026-12-16 with both bots)
 
 Symptom: `vibetalk-db` is not running or not healthy, the bots log connection errors.
 Both bots use this one PostgreSQL instance (different databases), so both are affected.
@@ -88,29 +93,33 @@ Both bots use this one PostgreSQL instance (different databases), so both are af
    ```
    bash ~/vibetalk/failover.sh        # type YES
    ```
-   The script: stops the primary, promotes the replica (`pg_promote`), restarts the bot with
-   `DB_HOST=db-replica`, waits for `healthy`.
-   **The failover script was rehearsed with the adult bot only**, and as described above it restarts only that bot. The kids bot
-   reads `KIDS_DATABASE_URL`, whose host is `db`. Check the script before relying on it for the kids bot; if needed, point the kids bot
-   at the replica by hand (change the host in `KIDS_DATABASE_URL` and `DATABASE_URL` of `.env.kids` to `db-replica`,
-   then recreate `kids`). **Not rehearsed.**
-3. Check: send a message to the bot, then
+   The script: stops the primary, promotes the replica (`pg_promote`), restarts **both bots** with `DB_HOST=db-replica`
+   (the kids bot takes it as `KIDS_DB_HOST`, so its secrets file stays untouched), waits for `healthy`.
+   The replica holds the kids database too (replication copies the whole instance), so no kids data is missing.
+   **Drill of 2026-12-16:** both bots started on the replica and the kids bot answered in Telegram, but the script ended with a
+   timeout: the health check of the kids bot still asked the old host and reported `unhealthy`. This was fixed afterwards
+   (`scripts/healthcheck.py` honours `KIDS_DB_HOST`, with unit tests). **The fixed version has not been run in a drill yet:**
+   on the next drill check that the script ends with `OK` for both bots.
+3. Check: send a message to each bot, then
    ```
    docker exec vibetalk-db-replica psql -U vibetalk -d vibetalk -c "select pg_is_in_recovery()"   # must be f
    ```
-4. **While in failover mode:** do NOT deploy, do NOT start `vibetalk-db`, do NOT run `docker compose up -d`
-   without `DB_HOST`. Two writable databases ("split brain") lose data.
+4. **While in failover mode:** do NOT deploy (a deploy would point the bots back at the stopped primary), do NOT start
+   `vibetalk-db`, do NOT run `docker compose up -d` without `DB_HOST`. Two writable databases ("split brain") lose data.
+   Expect the watchdog to send `vibetalk-db is unhealthy` messages in this mode: that is normal.
 5. When the old primary is repaired, return to the normal layout:
    ```
    bash ~/vibetalk/failback.sh        # type YES
    ```
-   It dumps everything from the promoted replica (including data written during the incident),
-   loads it into the old primary, rebuilds the replica from scratch and starts everything normally.
-   A copy of the dump stays in `~/failback-<date>.sql`. (Rehearsed before the kids database existed; whether the script also
-   carries the kids database over was **not checked**. Read the script and rehearse it before relying on it.)
+   It stops both bots, dumps **both databases** (`vibetalk` and `vibetalk_kids`) from the promoted replica, loads them into the old primary
+   (the kids database is recreated by `init-kids-db.sh` and loaded as the role `kids`, so the tables belong to it), rebuilds the replica
+   from scratch and starts everything normally. Copies of the dumps stay in `~/failback-<date>.sql` and `~/failback-kids-<date>.sql`:
+   they contain user data, so delete them once you have checked the result.
 
-Measured: failover 14 s, failback 25 s (+ about 1 minute until the new replica has copied the data).
-No data written during the failover was lost.
+Drill of 2026-12-16 (rehearsed on the real server): a marker table written to the kids database on the replica came back on the primary,
+the tables were owned by `kids`, all four containers were healthy afterwards.
+Measured: failback 58 s with both bots and both databases (+ about 1 minute until the new replica has copied the data).
+Earlier measurement with the adult bot only (2026-12-02): failover 14 s, failback 25 s. No data written during a failover was lost.
 
 ### 3.5 Data was deleted or damaged by mistake: restore from backup
 
@@ -126,7 +135,8 @@ gzip -dc ~/backups/vibetalk-<date>-<time>.sql.gz | docker exec -i vibetalk-db ps
 docker start vibetalk
 ```
 
-Kids database (the role `kids` must own the tables, so the dump is loaded as `kids`). **Not rehearsed on the live database:**
+Kids database (the role `kids` must own the tables, so the dump is loaded as `kids`). The same drop / create / load-as-`kids` sequence
+was rehearsed on the live server inside the failback drill of 2026-12-16; **restoring from a backup file was not rehearsed on the live database:**
 
 ```
 docker stop vibetalk-kids
@@ -198,7 +208,8 @@ shell history), never in a chat, a screenshot or a PowerShell prompt.
 | Kids bot token | BotFather -> revoke/regenerate, update `KIDS_TELEGRAM_TOKEN` in `~/vibetalk/.env.kids`, then `IMAGE="$(cat .current_image)" docker compose up -d --force-recreate kids`; check with `getMe` that the new token works |
 | Gemini API key | Create a new key in Google AI Studio, update `GEMINI_API_KEY` in **both** `.env` and `.env.kids`, recreate both bots, delete the old key |
 | Database password (adult) | Changing `POSTGRES_PASSWORD` in `.env` alone does NOT change it inside the existing database. Run `ALTER ROLE vibetalk PASSWORD '<new>'` in `vibetalk-db`, update `.env`, recreate the bot. **Not rehearsed.** |
-| Database password (kids) | `ALTER ROLE kids PASSWORD '<new>'` in `vibetalk-db`, update `KIDS_DATABASE_URL` **and** `DATABASE_URL` in `.env.kids` (the health check uses the second), recreate `kids`. **Not rehearsed.** |
+| Database password (kids) | Put the new password in `KIDS_DATABASE_URL` **and** `DATABASE_URL` in `.env.kids` (the health check may use the second), run `bash ~/vibetalk/init-kids-db.sh` (it sets the role password in the database from that file), then recreate `kids`. **Not rehearsed.** (The script already runs on every deploy with the unchanged password.) |
+| Healthchecks.io ping URL | Create a new check (or reset the URL) on the site, then `read -rs U; (umask 077; printf '%s\n' "$U" > ~/.healthchecks_url); unset U` on the server. The URL gives only the right to send "I am alive" pings |
 | SSH key | 3.8 |
 
 ### 3.10 A CI check is red
@@ -212,8 +223,9 @@ shell history), never in a chat, a screenshot or a PowerShell prompt.
 | `docker` - Trivy | The image has a CRITICAL vulnerability that has a fix | Update the base image in the `Dockerfile` (or the library named in the report) and rebuild |
 | `iac` - tofu / ansible-lint | The infrastructure code is badly formatted or invalid | Run `tofu fmt` in `infra/`, or fix what `ansible-lint` names. No server is touched by this check |
 | `check` | Lint or tests fail | Read the log of the failing step |
+| any job: `429 Too Many Requests` from `auth.docker.io` | Docker Hub limits pulls from the shared GitHub runners. Happened on 2026-12-16 | CI now takes the test database, the Python base image and Trivy from the AWS public mirror (`public.ecr.aws`), so this should be rare. If it still happens, wait 10-15 minutes and use "Re-run failed jobs". If a mirror tag is missing, check the tag on the mirror |
 
-These scanners found nothing on their first run, so these steps were **not yet needed in practice**.
+These scanners found nothing on their first run, so most of these steps were **not yet needed in practice** (the Docker Hub row was).
 
 ### 3.11 Dependency updates (Dependabot)
 
@@ -222,13 +234,27 @@ the green deploy, check both bots with `docker ps` and `docker logs`, send a mes
 (for example a jump of several Python versions in the base image) with the comment `@dependabot close`.
 (Done on 2026-12-15: two GitHub Actions bumps and five library bumps merged, one base-image bump closed.)
 
+### 3.12 Email "vibetalk-server is DOWN" from Healthchecks.io
+
+Meaning: no ping arrived for 10 minutes. The ping is sent every 5 minutes, only while `vibetalk` is healthy. So either the server is
+unreachable, or cron stopped, or the adult bot is unhealthy.
+
+1. `ssh deploy@<SERVER_IP>`. If it does not connect, the server is down or the network is: use the provider's console and check the
+   droplet status. After a reboot, check `docker ps` (all containers have `restart: unless-stopped`).
+2. If you are in, run section 2 (`docker ps`, logs). Usually the adult bot is unhealthy and the Telegram watchdog already sent a message.
+3. If everything is healthy but the check is red: `crontab -l` must show the line `vibetalk healthchecks ping`, and `~/.healthchecks_url` must exist
+   and not be empty (`wc -c ~/.healthchecks_url`, about 57 characters). To test by hand:
+   `curl -fsS -m 10 "$(cat ~/.healthchecks_url)"` must print `OK`.
+4. The check turns green again by itself after the next ping. (Rehearsed on 2026-12-16: the adult bot was stopped for the test.)
+
 ## 4. Numbers
 
 | Measure | Value |
 |---|---|
-| Failover time (promote replica, bot back on it) | 14 s (rehearsed 2026-12-02, adult bot) |
-| Failback time | 25 s + about 1 min to rebuild the replica |
-| Data lost in the failover drill | none observed |
+| Failover time (promote replica, bot back on it) | 14 s (2026-12-02, adult bot). 2026-12-16 with both bots: both answered from the replica, the script timed out on a kids health check bug (fixed, not re-run) |
+| Failback time | 58 s with both bots and both databases (2026-12-16), + about 1 min to rebuild the replica |
+| Data lost in the failover drills | none observed (a marker row written to the kids database on the replica came back) |
+| Alert path of the external check | tested 2026-12-16: adult bot stopped, Telegram message after about 2 minutes, email "DOWN" after about 10 |
 | Backup schedule / retention | adult 03:17 UTC, kids 03:27 UTC / 7 copies of each |
 | Restore drill (both databases) | passes (2026-12-15) |
 | Worst-case data loss (RPO) after a backup restore | up to 24 hours |
@@ -239,16 +265,18 @@ the green deploy, check both bots with `docker ps` and `docker logs`, send a mes
 
 - The replica runs on the **same server** as the primary. It protects against a database crash, not against losing the server.
   Same for backups (`~/backups`, `~/backups-kids`). Off-site copies come with the cloud stage.
-- Failover is **manual** (a script a human starts), and the script switches only the adult bot. No automatic failover tool
+- Failover is **manual** (a script a human starts). The drill of 2026-12-16 found a bug in the kids health check; the fix has not been
+  drilled again, and the same drill showed that a deploy during a failover would undo it (the runbook says "do not deploy"; nothing
+  in the pipeline enforces it). No automatic failover tool
   (such as Patroni) on purpose: too much for this project.
-- Monitoring is a watchdog (container state, disk) with alerts to Telegram. There are **no metrics or dashboards** yet
-  (planned: Prometheus and Grafana). The watchdog runs on the same server, so if the whole server dies nobody is alerted;
-  an external "is the server alive" check is planned.
-- The kids database and its role were **created by hand**, not by code. A new server built from the repository gets an empty kids setup
-  until they are created (the creation commands are not yet in Ansible).
-- The kids backup cron line is defined in Ansible, but on the live server it was first added by hand. Before the playbook is applied,
-  remove the manual line (`crontab -e`), otherwise the kids backup runs twice.
-- The production restores of both databases and the "kids bot failed during a deploy" rollback were **not rehearsed**.
+- Monitoring is a watchdog (container state, disk) with alerts to Telegram, plus an external Healthchecks.io check for the loss of the whole
+  server (email only; the ping is sent only while the adult bot is healthy, so a dead kids bot alone is caught by the watchdog, not by it).
+  There are **no metrics or dashboards** yet (planned: Prometheus and Grafana).
+- The Healthchecks.io ping URL lives in `~/.healthchecks_url` on the server and is put there by hand (it is a secret, so it is not in
+  Ansible); a rebuilt server stays silent until it is added again.
+- CI takes base images from the AWS public mirror because of the Docker Hub rate limit. A mirror can lag behind Docker Hub; Dependabot
+  may not follow the image name in the build argument.
+- The production restores of both databases from backup files and the "kids bot failed during a deploy" rollback were **not rehearsed**.
 - If the old primary's data is lost for good, the promoted replica has to become the new primary and a new replica is built from it. **Not rehearsed.**
 - The kids bot has no automated test of the whole Telegram conversation and no automated test of its SQL against a real
   PostgreSQL yet (the CI already has a PostgreSQL service that could be used).
