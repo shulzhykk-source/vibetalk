@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # FAILOVER: the primary database is down (or we are rehearsing that).
-# Promotes the replica to be the new primary and points the bot at it.
+# Promotes the replica to be the new primary and points the bots (main and kids) at it.
 #
 # WARNING: after this script the OLD primary must NOT be started by hand or by a deploy:
 # two writable databases at once ("split brain") would lose data. Go back to the normal
@@ -29,18 +29,32 @@ in_recovery="$(docker exec "$REPLICA" psql -U "$DB_USER" -d postgres -At -c "SEL
 [ "$in_recovery" = "f" ] || { echo "ERROR: the replica is still read-only"; exit 1; }
 echo "   the replica now accepts writes"
 
-echo ">> 3/4 pointing the bot at the replica"
-IMAGE="$(cat .current_image)" DB_HOST=db-replica docker compose up -d --no-deps bot
+# The kids bot is switched too, but only on a server where it is set up (its secrets file is filled in).
+# It reads the database host from DB_HOST (docker-compose.yml: KIDS_DB_HOST), the secrets file stays untouched.
+BOTS="bot"
+CONTAINERS="vibetalk"
+if [ -s .env.kids ]; then
+  BOTS="bot kids"
+  CONTAINERS="vibetalk vibetalk-kids"
+fi
 
-echo ">> 4/4 waiting for the bot to become healthy"
+echo ">> 3/4 pointing the bots at the replica: $BOTS"
+# shellcheck disable=SC2086
+IMAGE="$(cat .current_image)" DB_HOST=db-replica docker compose up -d --no-deps $BOTS
+
+echo ">> 4/4 waiting for healthy: $CONTAINERS"
 for _ in $(seq 1 36); do
-  status="$(docker inspect -f '{{.State.Health.Status}}' vibetalk 2>/dev/null || echo none)"
-  if [ "$status" = "healthy" ]; then
-    echo "OK: failover finished in $((SECONDS - start)) seconds. Now write to the bot in Telegram to check."
+  ok=0
+  for c in $CONTAINERS; do
+    status="$(docker inspect -f '{{.State.Health.Status}}' "$c" 2>/dev/null || echo none)"
+    [ "$status" = "healthy" ] || ok=1
+  done
+  if [ "$ok" = "0" ]; then
+    echo "OK: failover finished in $((SECONDS - start)) seconds. Now write to the bots in Telegram to check."
     exit 0
   fi
   sleep 5
 done
-echo "ERROR: the bot did not become healthy. Logs:"
-docker logs --tail 30 vibetalk
+echo "ERROR: not everything became healthy. Logs:"
+for c in $CONTAINERS; do docker logs --tail 30 "$c"; done
 exit 1

@@ -98,6 +98,7 @@ services:
         required: false         # файла нет в git; на сервере он есть. Без него проверка в CI всё равно проходит
     environment:
       LOG_DIR: /data/logs
+      KIDS_DB_HOST: ${DB_HOST:-db}   # failover.sh sets DB_HOST so the kids bot follows the replica
     depends_on:
       db:
         condition: service_healthy
