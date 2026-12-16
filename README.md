@@ -115,7 +115,7 @@ Details that matter:
 | Drill | Result |
 |---|---|
 | Primary database stopped, replica promoted, adult bot switched over (2026-12-02) | 14 seconds |
-| Same with both bots (2026-12-16) | both answered from the replica; the script timed out because of a kids health check bug, fixed afterwards (not re-run yet) |
+| Same with both bots (2026-12-16) | first run: the script timed out on a kids health check bug (found and fixed); second run: 47 seconds, both bots answered |
 | Return to the normal layout with both bots and both databases (2026-12-16) | 58 seconds |
 | Data lost in the drills | none observed (a marker row written on the replica came back) |
 | External alert: bot stopped on purpose | Telegram message in about 2 minutes, email from Healthchecks.io in about 10 |
@@ -197,8 +197,7 @@ ruff check src tests
 - One bot instance per Telegram token (long polling); scaling out would need webhooks.
 - The watchdog only knows "up or down" and disk usage; there are no metrics or dashboards yet (planned).
   The external check covers the loss of the whole server, but it is email only and its secret ping URL is put on the server by hand.
-- The failover script was fixed after the second drill but has not been drilled again. A deploy during a failover would undo it
-  (the runbook says not to deploy; the pipeline does not enforce it).
+- A deploy during a failover would undo it (the runbook says not to deploy; the pipeline does not enforce it).
 - CI takes base images from the AWS public mirror because Docker Hub rate-limited the shared runners; a mirror can lag behind.
 - SQL of the kids bot is tested only against a real PostgreSQL in manual checks, not yet by automated integration tests.
 - The kids bot has no automated end-to-end test of the Telegram conversation (handlers are tested by hand during a pilot).
