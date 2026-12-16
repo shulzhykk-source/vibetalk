@@ -98,8 +98,8 @@ Both bots use this one PostgreSQL instance (different databases), so both are af
    The replica holds the kids database too (replication copies the whole instance), so no kids data is missing.
    **Drill of 2026-12-16:** both bots started on the replica and the kids bot answered in Telegram, but the script ended with a
    timeout: the health check of the kids bot still asked the old host and reported `unhealthy`. This was fixed afterwards
-   (`scripts/healthcheck.py` honours `KIDS_DB_HOST`, with unit tests). **The fixed version has not been run in a drill yet:**
-   on the next drill check that the script ends with `OK` for both bots.
+   (`scripts/healthcheck.py` honours `KIDS_DB_HOST`, with unit tests). **Repeated after the fix (same night):** the script ended with
+   `OK: failover finished in 47 seconds`, both bots answered in Telegram from the replica, and failback took 58 s again.
 3. Check: send a message to each bot, then
    ```
    docker exec vibetalk-db-replica psql -U vibetalk -d vibetalk -c "select pg_is_in_recovery()"   # must be f
@@ -118,7 +118,8 @@ Both bots use this one PostgreSQL instance (different databases), so both are af
 
 Drill of 2026-12-16 (rehearsed on the real server): a marker table written to the kids database on the replica came back on the primary,
 the tables were owned by `kids`, all four containers were healthy afterwards.
-Measured: failback 58 s with both bots and both databases (+ about 1 minute until the new replica has copied the data).
+Measured with both bots (2026-12-16, second run after the fix): failover 47 s, failback 58 s with both databases
+(+ about 1 minute until the new replica has copied the data).
 Earlier measurement with the adult bot only (2026-12-02): failover 14 s, failback 25 s. No data written during a failover was lost.
 
 ### 3.5 Data was deleted or damaged by mistake: restore from backup
@@ -251,7 +252,7 @@ unreachable, or cron stopped, or the adult bot is unhealthy.
 
 | Measure | Value |
 |---|---|
-| Failover time (promote replica, bot back on it) | 14 s (2026-12-02, adult bot). 2026-12-16 with both bots: both answered from the replica, the script timed out on a kids health check bug (fixed, not re-run) |
+| Failover time (promote replica, bots back on it) | 47 s with both bots (2026-12-16, after the kids health check fix); 14 s with the adult bot only (2026-12-02) |
 | Failback time | 58 s with both bots and both databases (2026-12-16), + about 1 min to rebuild the replica |
 | Data lost in the failover drills | none observed (a marker row written to the kids database on the replica came back) |
 | Alert path of the external check | tested 2026-12-16: adult bot stopped, Telegram message after about 2 minutes, email "DOWN" after about 10 |
@@ -265,9 +266,9 @@ unreachable, or cron stopped, or the adult bot is unhealthy.
 
 - The replica runs on the **same server** as the primary. It protects against a database crash, not against losing the server.
   Same for backups (`~/backups`, `~/backups-kids`). Off-site copies come with the cloud stage.
-- Failover is **manual** (a script a human starts). The drill of 2026-12-16 found a bug in the kids health check; the fix has not been
-  drilled again, and the same drill showed that a deploy during a failover would undo it (the runbook says "do not deploy"; nothing
-  in the pipeline enforces it). No automatic failover tool
+- Failover is **manual** (a script a human starts). The drill of 2026-12-16 found a bug in the kids health check (fixed and drilled again),
+  and showed that a deploy during a failover would undo it (the runbook says "do not deploy"; nothing in the pipeline enforces it).
+  No automatic failover tool
   (such as Patroni) on purpose: too much for this project.
 - Monitoring is a watchdog (container state, disk) with alerts to Telegram, plus an external Healthchecks.io check for the loss of the whole
   server (email only; the ping is sent only while the adult bot is healthy, so a dead kids bot alone is caught by the watchdog, not by it).
