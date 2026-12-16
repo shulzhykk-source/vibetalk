@@ -62,6 +62,13 @@ for i in $(seq 1 36); do
   if all_healthy; then
     echo "$IMAGE" > .current_image
     echo "==> Done: running $IMAGE"
+    # Metrics and dashboards are optional: they start only where monitoring/.env (the Grafana password) exists.
+    # They are a separate compose project and never decide whether this deploy succeeded.
+    if [ -s monitoring/.env ] && [ -f monitoring/docker-compose.yml ]; then
+      echo "==> Updating monitoring"
+      docker compose -f monitoring/docker-compose.yml --env-file monitoring/.env up -d \
+        || echo "WARNING: monitoring did not start (the bots are fine), see the message above"
+    fi
     exit 0
   fi
   sleep 5
