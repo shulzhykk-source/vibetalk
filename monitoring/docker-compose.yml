@@ -5,6 +5,9 @@
 # Start (the deploy script does it when monitoring/.env exists):
 #   docker compose -f monitoring/docker-compose.yml --env-file monitoring/.env up -d
 # monitoring/.env holds only GRAFANA_ADMIN_PASSWORD (chmod 600, never in git).
+# Alerts: Prometheus evaluates prometheus/alerts.yml and sends firing alerts to Alertmanager, which writes to Telegram.
+# The Telegram token and chat id are taken from ~/vibetalk/.env by monitoring/init-alerting.sh (the deploy script runs it);
+# the generated files alertmanager/alertmanager.yml and alertmanager/telegram_token are never in git.
 services:
   prometheus:
     image: prom/prometheus:v3.1.0
@@ -17,10 +20,33 @@ services:
       - --storage.tsdb.retention.size=1GB      # and the disk can never be eaten by metrics
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - promdata:/prometheus
     ports:
       - "127.0.0.1:9090:9090"
     mem_limit: 192m
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  alertmanager:
+    # Sends the alerts to Telegram. Runs as the deploy user so that it can read the token file (mode 600).
+    image: prom/alertmanager:v0.28.1
+    container_name: vibetalk-alertmanager
+    restart: unless-stopped
+    user: "${MONITORING_UID:-1000}:${MONITORING_GID:-1000}"
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - ./alertmanager:/etc/alertmanager:ro
+    tmpfs:
+      - /alertmanager:mode=1777
+    mem_limit: 48m
     security_opt:
       - no-new-privileges:true
     logging:

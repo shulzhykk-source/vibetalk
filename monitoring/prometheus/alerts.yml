@@ -1,0 +1,49 @@
+# Alert rules. Prometheus checks them every 30 s; "for" means the condition must hold that long before a message is sent,
+# so a normal deploy (containers are replaced in a few seconds) does not wake anybody up.
+groups:
+  - name: vibetalk
+    rules:
+      - alert: ContainerMissing
+        # Fewer than 4 of our containers reported in the last 90 seconds (stopped, crashed or removed).
+        # Also fires during a failover (the primary database is stopped on purpose): that is expected then.
+        expr: count(time() - container_last_seen{name=~"vibetalk|vibetalk-kids|vibetalk-db|vibetalk-db-replica"} < 90) < 4
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "A VibeTalk container is missing: only {{ $value }} of 4 are running. Check docker ps on the server."
+
+      - alert: ContainerMemoryHigh
+        expr: |
+          container_memory_working_set_bytes{name=~"vibetalk|vibetalk-kids|vibetalk-db|vibetalk-db-replica"}
+            / (container_spec_memory_limit_bytes{name=~"vibetalk|vibetalk-kids|vibetalk-db|vibetalk-db-replica"} > 0)
+          > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container {{ $labels.name }} uses {{ $value | humanizePercentage }} of its memory limit (the limit kills it at 100%)."
+
+      - alert: HostMemoryLow
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The server has only {{ $value | humanizePercentage }} of its memory available."
+
+      - alert: HostDiskAlmostFull
+        expr: max(1 - node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) > 0.85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The server disk is {{ $value | humanizePercentage }} full."
+
+      - alert: MetricsTargetDown
+        expr: up == 0
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Monitoring cannot read {{ $labels.job }} ({{ $labels.instance }}). The dashboard may have gaps."

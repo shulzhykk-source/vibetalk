@@ -17,3 +17,6 @@ infra/.terraform/
 *.tfstate.*
 *.tfvars
 crash.log
+
+# generated on the server by monitoring/init-alerting.sh (contains the Telegram token)
+monitoring/alertmanager/
