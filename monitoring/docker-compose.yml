@@ -87,7 +87,7 @@ services:
 
   cadvisor:
     # The containers: memory and processor of each one (vibetalk, vibetalk-kids, the databases).
-    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    image: gcr.io/cadvisor/cadvisor:v0.55.1
     container_name: vibetalk-cadvisor
     restart: unless-stopped
     command:
