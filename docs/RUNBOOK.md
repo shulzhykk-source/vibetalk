@@ -13,6 +13,8 @@ Server (Ubuntu 24.04, Docker Compose, folder ~/vibetalk)  <---------------------
   vibetalk-kids       the kids Telegram bot (same image, own secrets and own database)
   vibetalk-db         PostgreSQL 16, the primary (databases: vibetalk and vibetalk_kids)
   vibetalk-db-replica PostgreSQL 16, streaming replica (read-only copy)
+Metrics (separate compose project "monitoring", folder ~/vibetalk/monitoring):
+  vibetalk-prometheus, vibetalk-grafana, vibetalk-node-exporter (machine), vibetalk-cadvisor (containers)
 Backups: ~/backups/*.sql.gz (adult) at 03:17 UTC and ~/backups-kids/*.sql.gz (kids) at 03:27 UTC, last 7 of each kept
 Watchdog: alert.sh runs every minute (cron), checks the 4 containers and disk usage, alerts to Telegram
 External check: every 5 minutes a cron job pings Healthchecks.io, but only while the adult bot is healthy.
@@ -24,6 +26,7 @@ External check: every 5 minutes a cron job pings Healthchecks.io, but only while
 - The adult bot reaches the database through `DATABASE_URL`. The host part is `${DB_HOST:-db}`:
   normally `db`, during a failover `db-replica`.
 - The kids bot has its own database `vibetalk_kids` and its own role `kids` (`KIDS_DATABASE_URL` in `.env.kids`).
+- Metrics and dashboards are described in section 3.13. Their ports are bound to 127.0.0.1 only, the firewall stays closed.
 - The 4 cron entries (adult backup, kids backup, watchdog, Healthchecks ping) are defined in Ansible; do not add cron lines by hand.
 - The kids database and role are created by `~/vibetalk/init-kids-db.sh` (safe to run again). The deploy script runs it on every deploy
   when `.env.kids` is filled in, and it prints `kids role and database are in place` in the deploy log.
@@ -248,6 +251,32 @@ unreachable, or cron stopped, or the adult bot is unhealthy.
    `curl -fsS -m 10 "$(cat ~/.healthchecks_url)"` must print `OK`.
 4. The check turns green again by itself after the next ping. (Rehearsed on 2026-12-16: the adult bot was stopped for the test.)
 
+### 3.13 Metrics and dashboards (Prometheus + Grafana)
+
+What it is: Prometheus collects numbers every 30 seconds from node-exporter (the machine: memory, disk, CPU, load) and cAdvisor (each
+container: memory, CPU). Grafana shows them on the dashboard "VibeTalk overview". Data is kept 7 days. Together the four containers
+are limited to about 600 MB of memory. Nothing is open to the internet: Grafana (3000) and Prometheus (9090) listen on 127.0.0.1 only.
+
+How to open the dashboard (from your own computer, not on the server):
+
+1. Window 1: `ssh -N -L 3000:127.0.0.1:3000 -L 9090:127.0.0.1:9090 deploy@<SERVER_IP>` (it prints nothing; leave it open).
+2. Browser: `http://localhost:3000/d/vibetalk-overview`, log in as `admin` with the password from `~/vibetalk/monitoring/.env`
+   (`GRAFANA_ADMIN_PASSWORD`; the file is chmod 600 and created by hand with `read -rsp`, never committed).
+3. When done, close the window with Ctrl+C.
+
+What to look at: "Containers running (expect 4)" must be 4. Right after a deploy it can show 6 for about 5 minutes: the replaced
+containers are still "remembered" as separate series. Container memory in % of its limit should stay far from 100.
+
+If the dashboard is empty or the stack is down: this does **not** affect the bots (separate compose project). Check
+`docker ps --filter name=vibetalk-` and `docker logs vibetalk-cadvisor`. To start it again:
+`cd ~/vibetalk && docker compose -f monitoring/docker-compose.yml --env-file monitoring/.env up -d`.
+The deploy script starts it by itself, but only if `monitoring/.env` exists (so a rebuilt server has no monitoring until that file is created).
+
+Lesson (2026-12-17): the first cAdvisor version (v0.49.1) did not see individual containers on the server's Docker 29
+(its Docker client was too old for the new minimum API version): the dashboard showed "No data" for containers while the machine
+panels worked. The log line `DockerVersion: DockerAPIVersion:` (empty) gave it away. Fixed by cAdvisor v0.55.1. After a Docker major
+upgrade, open the dashboard and check that container panels still have data.
+
 ## 4. Numbers
 
 | Measure | Value |
@@ -260,7 +289,8 @@ unreachable, or cron stopped, or the adult bot is unhealthy.
 | Restore drill (both databases) | passes (2026-12-15) |
 | Worst-case data loss (RPO) after a backup restore | up to 24 hours |
 | Replication mode | asynchronous: the last moments before a crash can be missing on the replica |
-| Memory | each bot container has a 512 MB limit; about 180 MB used at rest |
+| Memory | each bot container has a 512 MB limit; about 180 MB used at rest; the monitoring stack is capped at about 600 MB in total |
+| Metrics | scrape every 30 s, kept 7 days (at most 1 GB), dashboard "VibeTalk overview" (machine and per-container panels) |
 
 ## 5. Known gaps (honest list)
 
@@ -272,7 +302,8 @@ unreachable, or cron stopped, or the adult bot is unhealthy.
   (such as Patroni) on purpose: too much for this project.
 - Monitoring is a watchdog (container state, disk) with alerts to Telegram, plus an external Healthchecks.io check for the loss of the whole
   server (email only; the ping is sent only while the adult bot is healthy, so a dead kids bot alone is caught by the watchdog, not by it).
-  There are **no metrics or dashboards** yet (planned: Prometheus and Grafana).
+  Metrics and a dashboard exist (section 3.13), but there are **no alert rules** on them yet and the bots export no metrics of their own
+  (only machine and container numbers). The dashboard is reached through an SSH tunnel, there is no public address.
 - The Healthchecks.io ping URL lives in `~/.healthchecks_url` on the server and is put there by hand (it is a secret, so it is not in
   Ansible); a rebuilt server stays silent until it is added again.
 - CI takes base images from the AWS public mirror because of the Docker Hub rate limit. A mirror can lag behind Docker Hub; Dependabot

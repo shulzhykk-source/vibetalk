@@ -30,7 +30,7 @@ failover drill documented in a [runbook](docs/RUNBOOK.md).
 | Operations | [Runbook](docs/RUNBOOK.md) with incident scenarios and an honest list of gaps | done |
 | Server hardening | SSH keys only, root login and password login off, firewall (only SSH open), dedicated deploy user and robot key, secrets files readable by the owner only | done |
 | Infrastructure as Code | **OpenTofu** (server + firewall on DigitalOcean) and **Ansible** (configuration); a clean server was built and the playbook re-run with `changed=0` | done |
-| Metrics and dashboards | Prometheus + Grafana | planned |
+| Metrics and dashboards | **Prometheus + Grafana** with node-exporter and cAdvisor in a separate compose project (memory-capped, ports on localhost only, viewed through an SSH tunnel); dashboard is provisioned from code. Found and fixed a cAdvisor/Docker 29 incompatibility | done |
 | Cloud | Move to a managed cloud setup, off-site backups, replica on a separate machine | planned |
 
 ## Rebuild a server from scratch
