@@ -9,8 +9,9 @@ ENV_FILE="${ENV_FILE:-.env}"
 OUT_DIR="${OUT_DIR:-monitoring/alertmanager}"
 
 read_env() {
-  # last line "KEY=value", surrounding quotes removed
-  grep -E "^$1=" "$ENV_FILE" | tail -n 1 | cut -d= -f2- | sed -e 's/^["'"'"']//' -e 's/["'"'"']$//' || true
+  # last line "KEY=value": Windows line ends (CR) and a trailing " # comment" are cut off, surrounding quotes removed
+  grep -E "^$1=" "$ENV_FILE" | tail -n 1 | cut -d= -f2- | tr -d '\r' \
+    | sed -E -e 's/[[:space:]]+#.*$//' -e 's/[[:space:]]+$//' -e 's/^["'"'"']//' -e 's/["'"'"']$//' || true
 }
 
 if [ ! -s "$ENV_FILE" ]; then
