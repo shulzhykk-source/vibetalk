@@ -66,6 +66,10 @@ for i in $(seq 1 36); do
     # They are a separate compose project and never decide whether this deploy succeeded.
     if [ -s monitoring/.env ] && [ -f monitoring/docker-compose.yml ]; then
       echo "==> Updating monitoring"
+      # Alertmanager runs as the deploy user (so it can read the token file) and gets its Telegram settings from .env.
+      export MONITORING_UID="$(id -u)" MONITORING_GID="$(id -g)"
+      bash monitoring/init-alerting.sh \
+        || echo "WARNING: the alert config was not written, so no Telegram alerts from Prometheus (the bots are fine)"
       docker compose -f monitoring/docker-compose.yml --env-file monitoring/.env up -d \
         || echo "WARNING: monitoring did not start (the bots are fine), see the message above"
     fi
