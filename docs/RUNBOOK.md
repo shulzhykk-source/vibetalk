@@ -14,7 +14,8 @@ Server (Ubuntu 24.04, Docker Compose, folder ~/vibetalk)  <---------------------
   vibetalk-db         PostgreSQL 16, the primary (databases: vibetalk and vibetalk_kids)
   vibetalk-db-replica PostgreSQL 16, streaming replica (read-only copy)
 Metrics (separate compose project "monitoring", folder ~/vibetalk/monitoring):
-  vibetalk-prometheus, vibetalk-grafana, vibetalk-node-exporter (machine), vibetalk-cadvisor (containers)
+  vibetalk-prometheus, vibetalk-grafana, vibetalk-node-exporter (machine), vibetalk-cadvisor (containers),
+  vibetalk-alertmanager (sends Prometheus alerts to Telegram)
 Backups: ~/backups/*.sql.gz (adult) at 03:17 UTC and ~/backups-kids/*.sql.gz (kids) at 03:27 UTC, last 7 of each kept
 Watchdog: alert.sh runs every minute (cron), checks the 4 containers and disk usage, alerts to Telegram
 External check: every 5 minutes a cron job pings Healthchecks.io, but only while the adult bot is healthy.
@@ -254,8 +255,8 @@ unreachable, or cron stopped, or the adult bot is unhealthy.
 ### 3.13 Metrics and dashboards (Prometheus + Grafana)
 
 What it is: Prometheus collects numbers every 30 seconds from node-exporter (the machine: memory, disk, CPU, load) and cAdvisor (each
-container: memory, CPU). Grafana shows them on the dashboard "VibeTalk overview". Data is kept 7 days. Together the four containers
-are limited to about 600 MB of memory. Nothing is open to the internet: Grafana (3000) and Prometheus (9090) listen on 127.0.0.1 only.
+container: memory, CPU). Grafana shows them on the dashboard "VibeTalk overview". Data is kept 7 days. Together the five containers
+are limited to about 640 MB of memory. Nothing is open to the internet: Grafana (3000) and Prometheus (9090) listen on 127.0.0.1 only.
 
 How to open the dashboard (from your own computer, not on the server):
 
@@ -277,6 +278,33 @@ Lesson (2026-12-17): the first cAdvisor version (v0.49.1) did not see individual
 panels worked. The log line `DockerVersion: DockerAPIVersion:` (empty) gave it away. Fixed by cAdvisor v0.55.1. After a Docker major
 upgrade, open the dashboard and check that container panels still have data.
 
+### 3.14 Telegram message "ALERT (vibetalk server)" from Prometheus
+
+Prometheus checks 5 rules every 30 seconds (file `monitoring/prometheus/alerts.yml`); Alertmanager sends the message. When the problem
+is gone, the same chat gets "RESOLVED". The old watchdog (`alert.sh`) keeps working next to it, so one problem can produce two messages.
+
+| Message says | Rule (waits this long) | What to do |
+|---|---|---|
+| "A VibeTalk container is missing: only N of 4 are running" | ContainerMissing (2 min) | `docker ps -a`, then section 2 and 3.2 / 3.3 / 3.4. Expected (not a fault) while a failover is running |
+| "Container X uses N% of its memory limit" | ContainerMemoryHigh, above 85% (5 min) | `docker stats --no-stream`; look at the container logs; the limit kills the container at 100%, so raise the limit or find the leak |
+| "The server has only N% of its memory available" | HostMemoryLow, below 10% (10 min) | `free -m`, `docker stats --no-stream`; swap use is normal in small amounts |
+| "The server disk is N% full" | HostDiskAlmostFull, above 85% (10 min) | section 3.7 |
+| "Monitoring cannot read JOB" | MetricsTargetDown (3 min) | `docker ps --filter name=vibetalk-`, restart the named monitoring container; the bots are not affected |
+
+How the Telegram settings get there: `monitoring/init-alerting.sh` (run by the deploy script) reads `TELEGRAM_TOKEN` and the first id of
+`ADMIN_IDS` from `~/vibetalk/.env` (the same ones the watchdog uses) and writes `monitoring/alertmanager/alertmanager.yml` and
+`telegram_token` (both mode 600, in `.gitignore`, never in git). To redo it by hand: `cd ~/vibetalk && bash monitoring/init-alerting.sh`
+and then `docker restart vibetalk-alertmanager`. The deploy log must contain `init-alerting: Telegram alert config written`; if it
+shows `WARNING: the alert config was not written`, there are no Prometheus alerts (the watchdog still works).
+
+Rehearsed on 2026-12-17: the container `vibetalk-db-replica` was stopped, the ALERT message arrived in Telegram, after the start
+the RESOLVED message arrived. The other four rules were checked only for syntax (`promtool check rules`), not by causing the problem.
+
+Two real problems found while setting this up: (1) the `.env` line `ADMIN_IDS=...` has a trailing comment and Windows line ends, so
+a naive reader got a bad chat id (the script now cuts both); (2) if Docker starts a container before the `alertmanager` folder exists,
+Docker creates it owned by root and the deploy user cannot write into it. Fix: `docker stop vibetalk-alertmanager`,
+`rmdir ~/vibetalk/monitoring/alertmanager` (it is empty), run `init-alerting.sh`, start the container again.
+
 ## 4. Numbers
 
 | Measure | Value |
@@ -290,6 +318,7 @@ upgrade, open the dashboard and check that container panels still have data.
 | Worst-case data loss (RPO) after a backup restore | up to 24 hours |
 | Replication mode | asynchronous: the last moments before a crash can be missing on the replica |
 | Memory | each bot container has a 512 MB limit; about 180 MB used at rest; the monitoring stack is capped at about 600 MB in total |
+| Alert path of Prometheus rules | tested 2026-12-17: a container was stopped, the ALERT message arrived; after the start the RESOLVED message arrived |
 | Metrics | scrape every 30 s, kept 7 days (at most 1 GB), dashboard "VibeTalk overview" (machine and per-container panels) |
 
 ## 5. Known gaps (honest list)
@@ -302,8 +331,10 @@ upgrade, open the dashboard and check that container panels still have data.
   (such as Patroni) on purpose: too much for this project.
 - Monitoring is a watchdog (container state, disk) with alerts to Telegram, plus an external Healthchecks.io check for the loss of the whole
   server (email only; the ping is sent only while the adult bot is healthy, so a dead kids bot alone is caught by the watchdog, not by it).
-  Metrics and a dashboard exist (section 3.13), but there are **no alert rules** on them yet and the bots export no metrics of their own
-  (only machine and container numbers). The dashboard is reached through an SSH tunnel, there is no public address.
+  Metrics, a dashboard (section 3.13) and 5 alert rules (section 3.14) exist, but the bots export no metrics of their own
+  (only machine and container numbers), and only one of the five rules was tested by causing a real problem. The alerts reuse the
+  watchdog's Telegram bot and chat: if that token is revoked, both stop. The dashboard is reached through an SSH tunnel, there is no
+  public address. A rebuilt server has no Prometheus alerts until `.env` is filled in and the deploy runs again.
 - The Healthchecks.io ping URL lives in `~/.healthchecks_url` on the server and is put there by hand (it is a secret, so it is not in
   Ansible); a rebuilt server stays silent until it is added again.
 - CI takes base images from the AWS public mirror because of the Docker Hub rate limit. A mirror can lag behind Docker Hub; Dependabot
